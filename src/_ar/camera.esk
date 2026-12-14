@@ -1,0 +1,34 @@
+// _ar/camera.esk: part of ar.esk. The camera's exposure and ISO in each frame (ArFrame.exposure
+// and .iso), the torch, a cap on the exposure, and why the last start failed.
+
+// The exposure (seconds) and ISO the platform gave, kept when they are numbers in range.
+void ar_sensor_read(*double v, *ArFrame frame) {
+    double e = v[0];
+    double iso = v[1];
+    frame.exposure = e > 0.0 && e < 10.0 ? (float)e : 0.0;
+    frame.iso = iso > 0.0 && iso < 1000000.0 ? (float)iso : 0.0;
+}
+
+// Turns the camera's torch on or off, for this session and the ones after it. False where the
+// platform cannot (iOS before 16, an ARCore without a torch mode); a device without a torch
+// stays dark either way.
+bool ar_set_torch(bool on) {
+    return ar_native_torch(on ? 1 : 0) != 0;
+}
+
+// Caps the sensor's exposure at seconds (clamped to what the camera can do), so a turning camera
+// in a dark room smears its pictures less at the cost of a darker, noisier picture; 0 or less
+// gives the camera its own. iOS 16 and later; false where the platform has no such control
+// (Android).
+bool ar_set_max_exposure(float seconds) {
+    return ar_native_max_exposure((double)seconds) != 0;
+}
+
+// Why the last start failed (an ArFailure; ArFailureNone when it did not), with the platform's
+// description in message (capacity bytes; may be empty).
+int ar_session_failure(*char message, int capacity) {
+    if (message != null && capacity > 0) { message[0] = 0; }
+    int f = ar_native_failure(message, capacity);
+    if (f < ArFailureNone || f > ArFailureUnknown) { return ArFailureUnknown; }
+    return f;
+}

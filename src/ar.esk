@@ -19,6 +19,12 @@ import <ar/math>;
 // anywhere on the page starts it.
 enum ArStatus { ArStarting, ArRunning, ArUnsupported, ArDenied, ArInstalling, ArFailed, ArPaused, ArWaitingForTap }
 
+// Why the last start failed (ar_session_failure): nothing failed, the device has no AR, the
+// camera was refused, ARCore is not installed, its install was declined, the installed ARCore
+// or the app's ARCore SDK is too old, a passing failure (worth trying again), or another error.
+enum ArFailure { ArFailureNone, ArFailureUnsupported, ArFailureDenied, ArFailureNotInstalled, ArFailureInstallDeclined,
+                 ArFailureNeedsUpdate, ArFailureSdkNeedsUpdate, ArFailureTransient, ArFailureUnknown }
+
 // How well the camera is tracked: not at all (its pose means nothing), limited (the pose is
 // rough; `reason` says why), or normal.
 enum ArTracking { ArTrackingNone, ArTrackingLimited, ArTrackingNormal }
@@ -521,7 +527,12 @@ struct ArFrame {
     int face_count;
     *ArBody bodies;
     int body_count;
+    // the sensor's exposure for this picture (seconds) and its sensitivity (ISO; iOS 16 and
+    // later, and Android); 0 for what the platform did not say
+    float exposure;
+    float iso;
 }
 
 import "_ar/platform.esk";
 import "_ar/session.esk";
+import "_ar/camera.esk";

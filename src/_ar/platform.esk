@@ -23,6 +23,10 @@ extern int ar_native_anchor_count();
 extern void ar_native_anchor(int index, *double info);
 extern int ar_native_points(*float out, int max_points);
 extern int ar_native_light(*double info);
+extern int ar_native_camera(*double info);
+extern int ar_native_torch(int on);
+extern int ar_native_max_exposure(double seconds);
+extern int ar_native_failure(*char message, int capacity);
 extern int ar_native_depth(*int64 info);
 extern void ar_native_depth_model(string path);
 extern void ar_native_depth_model_tuning(float scale, int fps);
@@ -448,6 +452,8 @@ void ar_frame_fill(*ArFrame frame, int flags) {
     frame.points = _ar_points.size > 0 ? &_ar_points.data[0] : null;
     frame.point_count = (int)_ar_points.size;
     if ((flags & (AR_FLAG_LIGHT | AR_FLAG_LIGHT_HDR)) != 0 && ar_native_light(&values[0]) != 0) { ar_light_read(&values[0], &frame.light); }
+    double[2] sensor;
+    if (ar_native_camera(&sensor[0]) != 0) { ar_sensor_read(&sensor[0], frame); }
     int64[AR_DEPTH_INFO] depth;
     if ((flags & (AR_FLAG_DEPTH | AR_FLAG_PEOPLE)) != 0 && ar_native_depth(&depth[0]) != 0) { ar_depth_read(&depth[0], &frame.depth); }
     double[14] earth;
