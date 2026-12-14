@@ -88,6 +88,14 @@ mergeInto(LibraryManager.library, {
     arDoubles(info, frame.light);
     return 1;
   },
+  // WebXR says nothing of the camera's exposure and has no torch or exposure control.
+  ar_native_camera: function(info) { return 0; },
+  ar_native_torch: function(on) { return 0; },
+  ar_native_max_exposure: function(seconds) { return 0; },
+  ar_native_failure: function(message, capacity) {
+    if (message && capacity > 0) HEAPU8[message] = 0;
+    return 0;
+  },
   // Depth in meters as 32-bit floats (format 0), lined up with the view.
   ar_native_depth__deps: ['$arHeap', '$arPut64'],
   ar_native_depth: function(info) {
