@@ -137,6 +137,29 @@ int ar_native_max_exposure(double seconds) {
     max_exposure_asked = seconds;
     return 0;
 }
+int still_asked;
+int ar_native_still(string path) {
+    still_asked++;
+    return strcmp(path, "/tmp/s.jpg") == 0 ? 1 : 0;
+}
+int ar_native_still_poll(*double info) {
+    if (still_asked == 0) { return 0; }
+    for (i in 0..24) { info[i] = 0.0; }
+    info[0] = 5000000000.0;
+    info[2] = 1.0;
+    info[7] = 1.0;
+    info[12] = 1.0;
+    info[17] = 1.0;
+    info[14] = 0.5;
+    info[18] = 3000.0;
+    info[19] = 3000.0;
+    info[20] = 2016.0;
+    info[21] = 1512.0;
+    info[22] = 4032.0;
+    info[23] = 3024.0;
+    still_asked = 0;
+    return 1;
+}
 int ar_native_failure(*char message, int capacity) {
     snprintf(message, (int64)capacity, "ARCore status -105");
     return 4;
@@ -280,6 +303,12 @@ void camera_controls() {
     char[64] message;
     check(ar_session_failure(&message[0], 64) == ArFailureInstallDeclined && strcmp(&message[0], "ARCore status -105") == 0,
           "why the start failed");
+    ArStill still;
+    check(ar_still_result(&still) == 0, "no still before one is asked for");
+    check(ar_capture_still("/tmp/s.jpg"), "a still asked for");
+    check(ar_still_result(&still) == 1 && still.timestamp_ns == (int64)5000000000 && still.intrinsics.width == 4032
+          && still.intrinsics.height == 3024 && still.camera.m[14] == 0.0 && still.camera.m[12] == 0.5, "the still's time, size and pose");
+    check(ar_still_result(&still) == 0, "a still's result is given once");
 }
 
 void supported() {
