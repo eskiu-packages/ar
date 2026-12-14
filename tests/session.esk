@@ -311,6 +311,22 @@ void camera_controls() {
     check(ar_still_result(&still) == 0, "a still's result is given once");
 }
 
+// A moved origin: poses come from it, rays and anchors go to the platform from it, and moves add up.
+void world_origin() {
+    ar_set_world_origin(ar_mat4_translation(ArVec3{2.0, 0.0, 0.0}));
+    ArHit[1] hits;
+    int n = ar_hit_test_ray(ArRay{origin: ArVec3{0.0, 0.0, 0.0}, direction: ArVec3{0.0, 0.0, -1.0}}, AR_HIT_PLANE, &hits[0], 1);
+    check(last_ray[0] == 2.0 && last_ray[5] == -1.0, "a ray from the moved origin reaches the platform in its world");
+    check(n == 1 && hits[0].pose.m[12] == -2.0 && hits[0].pose.m[13] < -1.19, "a hit from the platform in the moved world");
+    ar_anchor_add(ar_mat4_identity());
+    check(added_pose[12] == 2.0, "an anchor at the moved origin");
+    ar_set_world_origin(ar_mat4_translation(ArVec3{1.0, 0.0, 0.0}));
+    check(ar_world_origin().m[12] == 3.0, "moves add up");
+    ar_reset_world_origin();
+    ar_anchor_add(ar_mat4_identity());
+    check(added_pose[12] == 0.0, "the origin back at the platform's");
+}
+
 void supported() {
     check(ar_supported() == 1, "ar_supported is the host's answer");
     check(ar_depth_supported() == 1, "ar_depth_supported is the host's answer");
@@ -854,6 +870,7 @@ int main() {
     meshes();
     supported();
     camera_controls();
+    world_origin();
     printf("PASS session\n");
     return 0;
 }
