@@ -7,6 +7,8 @@
 // before the session looks for it; found ones are ARImageAnchors. Status goes to the "ar"
 // channel. The layouts are src/ar.esk's.
 #import <ARKit/ARKit.h>
+#import <CoreImage/CoreImage.h>
+#import <ImageIO/ImageIO.h>
 
 #define AR_MESH_INFO_COUNT 25
 static int64_t planeId(NSUUID *identifier);

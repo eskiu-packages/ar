@@ -69,6 +69,89 @@ int ar_native_max_exposure(double seconds) {
     return 0;
 }
 
+// High-resolution stills (captureHighResolutionFrame, iOS 16 and later): one at a time, taken
+// by ARKit and encoded on stillQueue, its result kept under stillLock for ar_native_still_poll
+// (0 none, 1 written with its info, -1 failed).
+static NSLock *stillLock;
+static bool stillBusy;
+static int stillState;
+static double stillInfo[24];
+static dispatch_queue_t stillQueue;
+
+// A still's info, by value into the encoding block (blocks cannot capture arrays).
+typedef struct { double v[24]; } StillInfo;
+
+static void stillDone(int state, const double *info) {
+    [stillLock lock];
+    stillState = state;
+    if (info) memcpy(stillInfo, info, sizeof stillInfo);
+    stillBusy = false;
+    [stillLock unlock];
+}
+
+int ar_native_still(const char *path) {
+    if (@available(iOS 16.0, *)) {
+        if (!path || !running || !session) return 0;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            stillLock = [NSLock new];
+            stillQueue = dispatch_queue_create("eskiu.ar.stills", DISPATCH_QUEUE_SERIAL);
+        });
+        [stillLock lock];
+        bool busy = stillBusy;
+        if (!busy) {
+            stillBusy = true;
+            stillState = 0;
+        }
+        [stillLock unlock];
+        if (busy) return 0;
+        NSString *file = [NSString stringWithUTF8String:path];
+        [session captureHighResolutionFrameWithCompletion:^(ARFrame *frame, NSError *error) {
+            if (!frame || !frame.capturedImage) {
+                stillDone(-1, NULL);
+                return;
+            }
+            StillInfo info = {{0}};
+            info.v[0] = frame.timestamp * 1e9;
+            ARCamera *cam = frame.camera;
+            putMatrix(&info.v[2], cam.transform);
+            simd_float3x3 k = cam.intrinsics;
+            info.v[18] = k.columns[0][0];
+            info.v[19] = k.columns[1][1];
+            info.v[20] = k.columns[2][0];
+            info.v[21] = k.columns[2][1];
+            info.v[22] = cam.imageResolution.width;
+            info.v[23] = cam.imageResolution.height;
+            CVPixelBufferRef pixels = CVPixelBufferRetain(frame.capturedImage);
+            dispatch_async(stillQueue, ^{
+                static CIContext *context;
+                static dispatch_once_t ctxOnce;
+                dispatch_once(&ctxOnce, ^{ context = [CIContext contextWithOptions:nil]; });
+                CIImage *image = [CIImage imageWithCVPixelBuffer:pixels];
+                CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+                NSData *jpeg = [context JPEGRepresentationOfImage:image colorSpace:srgb
+                    options:@{(id)kCGImageDestinationLossyCompressionQuality: @0.92}];
+                CGColorSpaceRelease(srgb);
+                CVPixelBufferRelease(pixels);
+                bool ok = jpeg && [jpeg writeToFile:file atomically:NO];
+                stillDone(ok ? 1 : -1, ok ? info.v : NULL);
+            });
+        }];
+        return 1;
+    }
+    return 0;
+}
+
+int ar_native_still_poll(double *info) {
+    if (!stillLock) return 0;
+    [stillLock lock];
+    int state = stillState;
+    stillState = 0;
+    if (state == 1) memcpy(info, stillInfo, sizeof stillInfo);
+    [stillLock unlock];
+    return state;
+}
+
 // Why the last start failed (ArFailure), with the platform's description.
 int ar_native_failure(char *message, int capacity) {
     if (message && capacity > 0) snprintf(message, (size_t)capacity, "%s", failureMessage);

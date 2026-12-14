@@ -1,5 +1,6 @@
 // _ar/camera.esk: part of ar.esk. The camera's exposure and ISO in each frame (ArFrame.exposure
-// and .iso), the torch, a cap on the exposure, and why the last start failed.
+// and .iso), the torch, a cap on the exposure, high-resolution stills, and why the last start
+// failed.
 
 // The exposure (seconds) and ISO the platform gave, kept when they are numbers in range.
 void ar_sensor_read(*double v, *ArFrame frame) {
@@ -31,4 +32,34 @@ int ar_session_failure(*char message, int capacity) {
     int f = ar_native_failure(message, capacity);
     if (f < ArFailureNone || f > ArFailureUnknown) { return ArFailureUnknown; }
     return f;
+}
+
+// A high-resolution still ar_capture_still wrote: when the sensor took it (ns, the frames'
+// clock), the camera's pose then and the picture's intrinsics (its own size, larger than the
+// frames').
+struct ArStill {
+    int64 timestamp_ns;
+    ArMat4 camera;
+    ArIntrinsics intrinsics;
+}
+
+// Asks the running session for a picture at the sensor's full resolution and writes it to path
+// as a JPEG, in the sensor's orientation as the frames' pictures are (so the intrinsics apply as
+// written). It is taken and written off the caller's thread; ar_still_result says when it is
+// done. False while an earlier still is on its way, where the platform cannot (iOS before 16,
+// Android, the web) and when no session runs.
+bool ar_capture_still(string path) {
+    return ar_native_still(path) != 0;
+}
+
+// The still asked for: 1 when it was written (out filled), -1 when it failed, 0 while it is on its
+// way or none was asked for. A result is given once.
+int ar_still_result(*ArStill out) {
+    double[24] info;
+    int r = ar_native_still_poll(&info[0]);
+    if (r <= 0) { return r < 0 ? -1 : 0; }
+    out.timestamp_ns = (int64)info[0];
+    out.camera = ar_mat4_from(&info[2]);
+    out.intrinsics = ArIntrinsics{(float)info[18], (float)info[19], (float)info[20], (float)info[21], (int)info[22], (int)info[23]};
+    return 1;
 }
