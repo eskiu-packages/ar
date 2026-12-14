@@ -73,6 +73,7 @@ typedef struct {
     int point_count;
     double light[42];
     int has_light;
+    double exposure, iso;
     uint16_t *depth;
     size_t depth_cap;
     int depth_width, depth_height, has_depth;
@@ -631,6 +632,7 @@ static void readImages(Snapshot *s) {
     p_ArTrackableList_destroy(list);
 }
 
+#include "ar_camera.inc"
 #include "ar_session.inc"
 #include "ar_query.inc"
 #include "ar_cloud.inc"

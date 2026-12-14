@@ -29,6 +29,7 @@ static int step(void) {
     if (ok) {
         s->image[8] = timestamp;
         readCamera(s);
+        readSensor(s);
         if (flags & (FLAG_HORIZONTAL | FLAG_VERTICAL)) readPlanes(s);
         else s->plane_count = 0;
         readAnchors(s);
@@ -207,6 +208,7 @@ static int configure(void) {
     int32_t semantic = 0;
     if (flags & FLAG_SEMANTICS) p_ArSession_isSemanticModeSupported(session, AR_SEMANTIC_MODE_ENABLED_, &semantic);
     p_ArConfig_setSemanticMode(session, config, semantic ? AR_SEMANTIC_MODE_ENABLED_ : 0);
+    applyTorch(config);
     ArAugmentedImageDatabase *database = buildDatabase();
     p_ArConfig_setAugmentedImageDatabase(session, config, database);
     if (database) p_ArAugmentedImageDatabase_destroy(database);
@@ -219,14 +221,18 @@ static int configure(void) {
 // Installs ARCore if needed, then creates, configures and resumes the session. On the UI
 // thread, with the camera permission granted.
 static void begin(JNIEnv *env, jobject activity) {
-    if (!loadArcore()) { status("unsupported"); return; }
+    failure = 0;
+    if (!loadArcore()) { failure = 1; status("unsupported"); return; }
     ArAvailability availability = 0;
     p_ArCoreApk_checkAvailability(env, activity, &availability);
-    if (availability == AR_AVAILABILITY_UNSUPPORTED_DEVICE_NOT_CAPABLE_) { status("unsupported"); return; }
+    if (availability == AR_AVAILABILITY_UNSUPPORTED_DEVICE_NOT_CAPABLE_) { failure = 1; status("unsupported"); return; }
     ArInstallStatus install = 0;
     ArStatus result = p_ArCoreApk_requestInstall(env, activity, !install_requested, &install);
     if (result != AR_SUCCESS_) {
         install_requested = 0;
+        failed(result);
+        // availability still being checked (1) or timed out (2): worth trying again
+        if (failure == 8 && (availability == 1 || availability == 2)) failure = 7;
         status(result == AR_UNAVAILABLE_DEVICE_NOT_COMPATIBLE_ ? "unsupported" : "failed");
         return;
     }
@@ -242,6 +248,7 @@ static void begin(JNIEnv *env, jobject activity) {
         if (result != AR_SUCCESS_ || !session) {
             session = NULL;
             pthread_mutex_unlock(&session_lock);
+            failed(result);
             status(result == AR_UNAVAILABLE_DEVICE_NOT_COMPATIBLE_ ? "unsupported" : "failed");
             return;
         }
