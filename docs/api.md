@@ -1454,6 +1454,41 @@ int ar_session_failure(*char message, int capacity)
 Why the last start failed (an ArFailure; ArFailureNone when it did not), with the platform's
 description in message (capacity bytes; may be empty).
 
+### ArStill
+
+```eskiu
+struct ArStill {
+    int64 timestamp_ns;
+    ArMat4 camera;
+    ArIntrinsics intrinsics;
+}
+```
+
+A high-resolution still ar_capture_still wrote: when the sensor took it (ns, the frames'
+clock), the camera's pose then and the picture's intrinsics (its own size, larger than the
+frames').
+
+### ar_capture_still
+
+```eskiu
+bool ar_capture_still(string path)
+```
+
+Asks the running session for a picture at the sensor's full resolution and writes it to path
+as a JPEG, in the sensor's orientation as the frames' pictures are (so the intrinsics apply as
+written). It is taken and written off the caller's thread; ar_still_result says when it is
+done. False while an earlier still is on its way, where the platform cannot (iOS before 16,
+Android, the web) and when no session runs.
+
+### ar_still_result
+
+```eskiu
+int ar_still_result(*ArStill out)
+```
+
+The still asked for: 1 when it was written (out filled), -1 when it failed, 0 while it is on its
+way or none was asked for. A result is given once.
+
 
 ## `<ar/math>`
 

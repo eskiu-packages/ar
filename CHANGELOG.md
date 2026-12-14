@@ -10,6 +10,8 @@ All notable changes to this package are documented in this file. The format is b
 - `ArFrame.exposure` and `ArFrame.iso`: the sensor's exposure and sensitivity for each picture.
 - `ar_set_torch` and `ar_set_max_exposure` (iOS 16 and later; the torch on Android).
 - `ar_session_failure` and `ArFailure`: why the last start failed, with ARCore's causes on Android.
+- `ar_capture_still` and `ar_still_result`: a picture at the sensor's full resolution written as a
+  JPEG, with its pose and intrinsics (iOS 16 and later). iOS apps link CoreImage and ImageIO.
 
 ## [0.2.4] - 2026-11-26
 

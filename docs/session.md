@@ -106,6 +106,13 @@ caps the sensor's exposure, so a camera turning in a dark room smears its pictur
 cost of a darker, noisier picture; 0 gives the camera its own (iOS 16 and later; false on
 Android, where ARCore gives no such control).
 
+`ar_capture_still(path)` asks the running session for a picture at the sensor's full resolution
+(iOS 16 and later; false on Android and the web, and while an earlier one is on its way) and
+writes it to `path` as a JPEG, in the sensor's orientation like the frames' pictures. It is
+taken and encoded off the caller's thread; `ar_still_result(&still)` gives 1 once it is written,
+with an `ArStill` (`timestamp_ns`, the `camera` pose then and the picture's own `intrinsics`),
+-1 when it failed and 0 meanwhile.
+
 ### Light
 
 `frame.light.intensity` has one scale on every platform: a **linear** multiplier of the
