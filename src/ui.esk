@@ -54,7 +54,7 @@ void use_ar_session(ArOptions options, escaping fn(*ArFrame)->void on_frame) {
         ar_native_session(1, ar_session_flags, held.options.image_width, held.options.image_height);
     }, void() {
         ar_session_users--;
-        if (ar_session_users == 0) { ar_native_session(0, 0, 0, 0); }
+        if (ar_session_users == 0) { ar_session_stop(); }
     });
 }
 

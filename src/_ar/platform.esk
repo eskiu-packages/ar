@@ -193,6 +193,24 @@ ArMat4 ar_mat4_from(*double at) {
     return m;
 }
 
+// The world's origin ar_set_world_origin moved to, in the platform's world, and its inverse,
+// read only once _ar_origin_moved: what the platform reports is taken through the inverse, what
+// is sent to it (rays, anchors) through the origin.
+ArMat4 _ar_origin;
+ArMat4 _ar_origin_inv;
+bool _ar_origin_moved = false;
+
+// A pose in the platform's world, from 16 doubles at `at`, in the app's world.
+ArMat4 ar_world_pose(*double at) {
+    ArMat4 m = ar_mat4_from(at);
+    return _ar_origin_moved ? ar_mat4_mul(_ar_origin_inv, m) : m;
+}
+
+// A pose in the app's world, in the platform's.
+ArMat4 ar_platform_pose(ArMat4 m) {
+    return _ar_origin_moved ? ar_mat4_mul(_ar_origin, m) : m;
+}
+
 // True when every value of `m` is finite (not NaN or infinite).
 bool ar_mat4_finite(ArMat4 m) {
     for (i in 0..16) {
@@ -264,7 +282,7 @@ bool ar_camera_read(*double info, *ArFrame out) {
     int reason = (int)info[1];
     if (reason < ArReasonNone || reason > ArReasonBadState) { reason = ArReasonBadState; }
     out.reason = reason;
-    out.camera = ar_mat4_from(&info[2]);
+    out.camera = ar_world_pose(&info[2]);
     out.intrinsics = ArIntrinsics{(float)info[18], (float)info[19], (float)info[20], (float)info[21], (int)info[22], (int)info[23]};
     *ArIntrinsics k = &out.intrinsics;
     if (!(k.fx > 0.0) || !(k.fy > 0.0) || k.width <= 0 || k.height <= 0) { return false; }
@@ -297,7 +315,7 @@ bool ar_tracked_object_read(*double info, *ArTrackedObject out) {
     if (out.index < 0 || out.index >= (int)_ar_object_names.size) { return false; }
     out.name = _ar_object_names.data[out.index].data;
     if (out.name == null) { out.name = ""; }
-    out.pose = ar_mat4_from(&info[2]);
+    out.pose = ar_world_pose(&info[2]);
     if (!ar_mat4_finite(out.pose)) { return false; }
     out.center = ArVec3{(float)info[18], (float)info[19], (float)info[20]};
     out.extent = ArVec3{(float)info[21], (float)info[22], (float)info[23]};
@@ -349,7 +367,7 @@ void ar_frame_fill(*ArFrame frame, int flags) {
             if (n < 0) { continue; }
             if (n > AR_MAX_POLYGON) { n = AR_MAX_POLYGON; }
             ArPlane plane = ArPlane{id: (int64)values[0], alignment: (int)values[1], tracking: (int)values[2]};
-            plane.pose = ar_mat4_from(&values[3]);
+            plane.pose = ar_world_pose(&values[3]);
             plane.extent_x = (float)values[19];
             plane.extent_z = (float)values[20];
             plane.subsumed_by = (int64)values[21];
@@ -368,7 +386,7 @@ void ar_frame_fill(*ArFrame frame, int flags) {
     int anchors = ar_native_anchor_count();
     for (i in 0..anchors) {
         ar_native_anchor(i, &values[0]);
-        ArAnchor anchor = ArAnchor{id: (int64)values[0], tracking: (int)values[1], pose: ar_mat4_from(&values[2])};
+        ArAnchor anchor = ArAnchor{id: (int64)values[0], tracking: (int)values[1], pose: ar_world_pose(&values[2])};
         if (ar_mat4_finite(anchor.pose)) { _ar_anchors.push(anchor); }
     }
     if ((flags & AR_FLAG_POINTS) != 0) {
@@ -377,6 +395,9 @@ void ar_frame_fill(*ArFrame frame, int flags) {
         if (n < 0) { n = 0; }
         if (n > AR_MAX_POINTS) { n = AR_MAX_POINTS; }
         _ar_points.size = n;
+        if (_ar_origin_moved) {
+            for (i in 0..n) { _ar_points.data[i].position = ar_mat4_point(_ar_origin_inv, _ar_points.data[i].position); }
+        }
     }
     if ((flags & AR_FLAG_IMAGES) != 0) {
         int count = ar_native_tracked_image_count();
@@ -408,7 +429,7 @@ void ar_frame_fill(*ArFrame frame, int flags) {
             ar_native_mesh(i, &mv[0]);
             ArMesh m = ArMesh{id: (int64)mv[0], vertex_count: (int)mv[18], vertex_stride: (int)mv[19], normal_stride: (int)mv[21],
                 face_count: (int)mv[23], index_bytes: (int)mv[24]};
-            m.pose = ar_mat4_from(&mv[1]);
+            m.pose = ar_world_pose(&mv[1]);
             m.vertices = (*uint8)(int64)mv[17];
             m.normals = (*uint8)(int64)mv[20];
             m.faces = (*uint8)(int64)mv[22];
@@ -438,7 +459,7 @@ void ar_frame_fill(*ArFrame frame, int flags) {
         for (i in 0..count) {
             ar_native_body(i, &bv[0]);
             ArBody b = ArBody{id: (int64)bv[0], joint_count: (int)bv[17], scale: (float)bv[19], tracking: (int)bv[20]};
-            b.pose = ar_mat4_from(&bv[1]);
+            b.pose = ar_world_pose(&bv[1]);
             b.joints = (*float)(int64)bv[18];
             if (b.joints == null || b.joint_count <= 0 || b.joint_count > 256 || !ar_mat4_finite(b.pose)) { continue; }
             if (b.tracking < ArTrackingNone || b.tracking > ArTrackingNormal) { b.tracking = ArTrackingNone; }
@@ -469,7 +490,7 @@ void ar_frame_fill(*ArFrame frame, int flags) {
 bool ar_face_read(*double info, *ArFace out) {
     *out = ArFace{id: (int64)info[0], vertex_count: (int)info[18], triangle_count: (int)info[21], index_bytes: (int)info[22],
                   blend_shape_count: (int)info[75], tracking: (int)info[159]};
-    out.pose = ar_mat4_from(&info[1]);
+    out.pose = ar_world_pose(&info[1]);
     out.vertices = (*float)(int64)info[17];
     out.uvs = (*float)(int64)info[19];
     out.indices = (*uint8)(int64)info[20];
@@ -483,9 +504,9 @@ bool ar_face_read(*double info, *ArFace out) {
     out.left_eye = ar_mat4_from(&info[76]);
     out.right_eye = ar_mat4_from(&info[92]);
     out.look_at = ArVec3{(float)info[108], (float)info[109], (float)info[110]};
-    out.nose_tip = ar_mat4_from(&info[111]);
-    out.forehead_left = ar_mat4_from(&info[127]);
-    out.forehead_right = ar_mat4_from(&info[143]);
+    out.nose_tip = ar_world_pose(&info[111]);
+    out.forehead_left = ar_world_pose(&info[127]);
+    out.forehead_right = ar_world_pose(&info[143]);
     if (out.tracking < ArTrackingNone || out.tracking > ArTrackingNormal) { out.tracking = ArTrackingNone; }
     return true;
 }

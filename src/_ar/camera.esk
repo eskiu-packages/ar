@@ -59,7 +59,7 @@ int ar_still_result(*ArStill out) {
     int r = ar_native_still_poll(&info[0]);
     if (r <= 0) { return r < 0 ? -1 : 0; }
     out.timestamp_ns = (int64)info[0];
-    out.camera = ar_mat4_from(&info[2]);
+    out.camera = ar_world_pose(&info[2]);
     out.intrinsics = ArIntrinsics{(float)info[18], (float)info[19], (float)info[20], (float)info[21], (int)info[22], (int)info[23]};
     return 1;
 }

@@ -78,7 +78,7 @@ bool ar_tracked_image_read(*double info, *ArTrackedImage out) {
     if (out.name == null) { out.name = ""; }
     if (out.tracking < ArTrackingNone || out.tracking > ArTrackingNormal) { out.tracking = ArTrackingNone; }
     if (out.method < ArImageNotTracking || out.method > ArImageLastKnown) { out.method = ArImageNotTracking; }
-    out.pose = ar_mat4_from(&info[4]);
+    out.pose = ar_world_pose(&info[4]);
     out.extent_x = (float)info[20];
     out.extent_z = (float)info[21];
     if (!(out.extent_x >= 0.0)) { out.extent_x = 0.0; }
@@ -256,6 +256,7 @@ void ar_light_read(*double info, *ArLight out) {
     out.color = ArVec3{(float)info[3], (float)info[4], (float)info[5]};
     out.has_main = info[6] != 0.0;
     out.main_direction = ArVec3{(float)info[7], (float)info[8], (float)info[9]};
+    if (_ar_origin_moved) { out.main_direction = ar_mat4_direction(_ar_origin_inv, out.main_direction); }
     out.main_intensity = ArVec3{(float)info[10], (float)info[11], (float)info[12]};
     out.has_harmonics = info[13] != 0.0;
     for (i in 0..27) { out.harmonics[i] = (float)info[14 + i]; }
@@ -397,6 +398,10 @@ int ArFrame_hit_test(*ArFrame self, float x, float y, float width, float height,
 
 // Hit-tests the world along a ray in world space (see ArFrame_hit_test).
 int ar_hit_test_ray(ArRay ray, int targets, *ArHit out, int max) {
+    if (_ar_origin_moved) {
+        ray.origin = ar_mat4_point(_ar_origin, ray.origin);
+        ray.direction = ar_mat4_direction(_ar_origin, ray.direction);
+    }
     float[6] r = {ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x, ray.direction.y, ray.direction.z};
     double[AR_HIT_INFO * AR_MAX_HITS] values;
     if (max > AR_MAX_HITS) { max = AR_MAX_HITS; }
@@ -411,7 +416,7 @@ int ar_hit_test_ray(ArRay ray, int targets, *ArHit out, int max) {
     int kept = 0;
     for (i in 0..n) {
         *double v = &values[i * AR_HIT_INFO];
-        ArHit hit = ArHit{distance: (float)v[0], kind: (int)v[1], plane: (int64)v[2], pose: ar_mat4_from(&v[3])};
+        ArHit hit = ArHit{distance: (float)v[0], kind: (int)v[1], plane: (int64)v[2], pose: ar_world_pose(&v[3])};
         if (!ar_mat4_finite(hit.pose)) { continue; }
         out[kept] = hit;
         kept++;
@@ -421,11 +426,17 @@ int ar_hit_test_ray(ArRay ray, int targets, *ArHit out, int max) {
 
 // Adds an anchor at `pose` (world space); returns its id, or 0 when the session is not
 // running. Its pose follows the world as tracking improves (frame.anchors).
-int64 ar_anchor_add(ArMat4 pose) { return (int64)ar_native_anchor_add(&pose.m[0], 0.0); }
+int64 ar_anchor_add(ArMat4 pose) {
+    ArMat4 p = ar_platform_pose(pose);
+    return (int64)ar_native_anchor_add(&p.m[0], 0.0);
+}
 
 // Adds an anchor at a hit; on Android one on a plane is attached to the plane, so it moves
 // with it. Returns its id, or 0.
-int64 ar_anchor_add_hit(*ArHit hit) { return (int64)ar_native_anchor_add(&hit.pose.m[0], (double)hit.plane); }
+int64 ar_anchor_add_hit(*ArHit hit) {
+    ArMat4 p = ar_platform_pose(hit.pose);
+    return (int64)ar_native_anchor_add(&p.m[0], (double)hit.plane);
+}
 
 // Removes the anchor `id`; it is gone from the next frame.
 void ar_anchor_remove(int64 id) { ar_native_anchor_remove((double)id); }
@@ -462,8 +473,27 @@ void ar_session_start(ArOptions options) {
     ar_native_session(1, flags, options.image_width, options.image_height);
 }
 
-// Stops the session ar_session_start started.
-void ar_session_stop() { ar_native_session(0, 0, 0, 0); }
+// Stops the session ar_session_start started; the next session's world starts at its own origin.
+void ar_session_stop() {
+    ar_native_session(0, 0, 0, 0);
+    ar_reset_world_origin();
+}
+
+// Moves the world's origin to `relative`, a pose in the world as it is now (the platform's
+// origin, or where an earlier call moved it): from the next frame every pose, hit, point and
+// light direction is given from there, and rays and anchors are taken from there, on every
+// platform (ARKit's setWorldOrigin, for ARCore and WebXR too). It lasts until the session stops.
+void ar_set_world_origin(ArMat4 relative) {
+    _ar_origin = _ar_origin_moved ? ar_mat4_mul(_ar_origin, relative) : relative;
+    _ar_origin_inv = ar_mat4_rigid_inverse(_ar_origin);
+    _ar_origin_moved = true;
+}
+
+// The world's origin in the platform's world (identity until ar_set_world_origin moves it).
+ArMat4 ar_world_origin() { return _ar_origin_moved ? _ar_origin : ar_mat4_identity(); }
+
+// Puts the world's origin back at the platform's.
+void ar_reset_world_origin() { _ar_origin_moved = false; }
 
 // Hands `handler` the newest frame, borrowed for the call, if there is one since the last.
 void ar_poll_frame(fn(*ArFrame)->void handler) { ar_deliver_frame(handler); }
