@@ -3,6 +3,14 @@
 All notable changes to this package are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `ArFrame.exposure` and `ArFrame.iso`: the sensor's exposure and sensitivity for each picture.
+- `ar_set_torch` and `ar_set_max_exposure` (iOS 16 and later; the torch on Android).
+- `ar_session_failure` and `ArFailure`: why the last start failed, with ARCore's causes on Android.
+
 ## [0.2.4] - 2026-11-26
 
 ### Changed

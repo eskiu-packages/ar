@@ -69,6 +69,14 @@ last one.
 | `ArFailed` | Anything else. |
 | `ArWaitingForTap` | The web: the browser starts the session only from a tap; the next one anywhere on the page starts it ([web](web.md)). |
 
+After `ArUnsupported`, `ArDenied` or `ArFailed`, `ar_session_failure(&message, capacity)` says why
+as an `ArFailure`, with the platform's description in `message`: `ArFailureUnsupported`,
+`ArFailureDenied`, and on Android ARCore's causes (`ArFailureNotInstalled`,
+`ArFailureInstallDeclined`, `ArFailureNeedsUpdate` for an installed ARCore that is too old,
+`ArFailureSdkNeedsUpdate` for an app built with an ARCore SDK that is too old,
+`ArFailureTransient` while ARCore could not yet say whether the device has it), else
+`ArFailureUnknown`. It is `ArFailureNone` once a session runs.
+
 ## A frame
 
 `ArFrame` is borrowed for the handler's call, and so is everything it points to.
@@ -87,7 +95,16 @@ last one.
 | `depth` | `ArDepth`: size, format (`ArDepthMeters32` on iOS, `ArDepthMillimeters16` on Android), rows, `data` (null when none). `ArDepth_meters(x, y)` reads one pixel. It lines up with the picture as the sensor gives it. |
 | `meshes`, `mesh_count` | `ArMesh`es: `id`, `pose`, positions (`vertex_count`, `ArMesh_vertex(i)`), normals (`ArMesh_normal(i)`) and triangles (`face_count`, `ArMesh_index(k)`), borrowed from ARKit's buffers for the handler's call. |
 | `faces`, `face_count` | With `front_camera`: `ArFace`s with `id`, `pose` (the head's center, +Z out of the face), the mesh in the pose's space (`vertex_count`, `ArFace_vertex(i)`, `uvs`, `triangle_count`, `ArFace_index(k)`; ARKit's fixed 1220-vertex topology, ARCore's 468), on iOS the 52 `blend_shapes` (`ArBlend*`, 0 to 1), the eyes' poses and `look_at`, on Android the `nose_tip`, `forehead_left` and `forehead_right` poses. |
+| `exposure`, `iso` | The sensor's exposure for this picture in seconds and its sensitivity (ISO); 0 for what the platform does not say (ISO on iOS before 16; both on the web). |
 | `bodies`, `body_count` | With `body` (iOS, A12 or later): `ArBody`s with `id`, `pose` (the hips), `joint_count` joints (`ArBody_joint(j)`, relative to the pose; ARKit's 91), and the `scale` ARKit estimates. `ar_body_joint(j, &name)` names a joint and returns its parent. |
+
+### The camera's controls
+
+`ar_set_torch(on)` turns the camera's torch on or off, for this session and the next ones (iOS 16
+and later, an ARCore with a torch mode; false where the platform cannot). `ar_set_max_exposure(seconds)`
+caps the sensor's exposure, so a camera turning in a dark room smears its pictures less, at the
+cost of a darker, noisier picture; 0 gives the camera its own (iOS 16 and later; false on
+Android, where ARCore gives no such control).
 
 ### Light
 

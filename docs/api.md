@@ -32,6 +32,18 @@ it is), it failed, it is paused while the app is in the background, or (the web)
 browser waits for a tap: it starts an immersive session only from one, and the next tap
 anywhere on the page starts it.
 
+### ArFailure
+
+```eskiu
+enum ArFailure {
+    ArFailureNeedsUpdate, ArFailureSdkNeedsUpdate, ArFailureTransient, ArFailureUnknown }
+}
+```
+
+Why the last start failed (ar_session_failure): nothing failed, the device has no AR, the
+camera was refused, ARCore is not installed, its install was declined, the installed ARCore
+or the app's ARCore SDK is too old, a passing failure (worth trying again), or another error.
+
 ### ArTracking
 
 ```eskiu
@@ -713,6 +725,8 @@ struct ArFrame {
     int face_count;
     *ArBody bodies;
     int body_count;
+    float exposure;
+    float iso;
 }
 ```
 
@@ -1401,6 +1415,44 @@ void ar_release_status_handler(escaping fn(int)->void handler)
 ```
 
 Frees a status handler's closure; use_ar_status calls it when it replaces or drops it.
+
+### ar_sensor_read
+
+```eskiu
+void ar_sensor_read(*double v, *ArFrame frame)
+```
+
+The exposure (seconds) and ISO the platform gave, kept when they are numbers in range.
+
+### ar_set_torch
+
+```eskiu
+bool ar_set_torch(bool on)
+```
+
+Turns the camera's torch on or off, for this session and the ones after it. False where the
+platform cannot (iOS before 16, an ARCore without a torch mode); a device without a torch
+stays dark either way.
+
+### ar_set_max_exposure
+
+```eskiu
+bool ar_set_max_exposure(float seconds)
+```
+
+Caps the sensor's exposure at seconds (clamped to what the camera can do), so a turning camera
+in a dark room smears its pictures less at the cost of a darker, noisier picture; 0 or less
+gives the camera its own. iOS 16 and later; false where the platform has no such control
+(Android).
+
+### ar_session_failure
+
+```eskiu
+int ar_session_failure(*char message, int capacity)
+```
+
+Why the last start failed (an ArFailure; ArFailureNone when it did not), with the platform's
+description in message (capacity bytes; may be empty).
 
 
 ## `<ar/math>`
