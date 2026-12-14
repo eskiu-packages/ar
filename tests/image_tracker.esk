@@ -1,0 +1,110 @@
+// ar_image_tracker with no device: a textured target pasted into a gray frame is found where it
+// was pasted, with the pose its size and the intrinsics give; a flat picture is not trackable;
+// and ar_find_homography recovers a known homography. Each check that fails exits with 1.
+import <io>;
+import <mem>;
+import <libc>;
+import <math>;
+import <ar/tracker>;
+
+int failures;
+
+void check(bool ok, string what) {
+    if (!ok) {
+        printf("FAIL %s\n", what);
+        failures++;
+    }
+}
+
+bool near_eq(double a, double b, double tolerance) { return fabs(a - b) <= tolerance; }
+
+// tw x th of 8-pixel blocks of pseudo-random gray
+*uint8 blocks(int tw, int th) {
+    *uint8 t = alloc<uint8>((int64)tw * (int64)th);
+    uint32 s = 7;
+    for (by in 0..th / 8) {
+        for (bx in 0..tw / 8) {
+            s = s * 1103515245 + 12345;
+            uint8 v = (uint8)((s >> 16) & 255);
+            for (y in 0..8) {
+                for (x in 0..8) t[(by * 8 + y) * tw + bx * 8 + x] = v;
+            }
+        }
+    }
+    return t;
+}
+
+void found_where_pasted() {
+    int tw = 320;
+    int th = 240;
+    *uint8 t = blocks(tw, th);
+    defer free(t);
+    ArImageTracker tr = ar_image_tracker(ArGrayImage{data: t, width: tw, height: th, stride: tw}, 0.2, 0);
+    defer ArImageTracker_free(&tr);
+    check(ArImageTracker_trackable(&tr), "the target is trackable");
+    int fw = 640;
+    int fh = 480;
+    *uint8 f = alloc<uint8>((int64)fw * (int64)fh);
+    defer free(f);
+    for (i in 0..fw * fh) f[i] = 128;
+    for (y in 0..th) {
+        for (x in 0..tw) f[(y + 80) * fw + x + 100] = t[y * tw + x];
+    }
+    ArImageTrackerResult r = ArImageTracker_find(&tr, ArGrayImage{data: f, width: fw, height: fh, stride: fw}, 500.0, 500.0, 320.0, 240.0);
+    check(r.found, "the target is found");
+    check(r.inliers >= AR_TRACKER_MIN_INLIERS, "with enough inliers");
+    check(near_eq((double)r.corners[0], 100.0, 2.0) && near_eq((double)r.corners[1], 80.0, 2.0), "its top left corner");
+    check(near_eq((double)r.corners[4], 420.0, 2.0) && near_eq((double)r.corners[5], 320.0, 2.0), "its bottom right corner");
+    // 320 pixels at f = 500 are 0.2 m at 0.3125 m; its center (260, 200) is left of and above
+    // the principal point
+    check(near_eq((double)r.translation[2], 0.3125, 0.01), "its distance");
+    check(near_eq((double)r.translation[0], -0.0375, 0.005) && near_eq((double)r.translation[1], -0.025, 0.005), "its center");
+    check(r.rotation[0] > 0.99 && r.rotation[4] > 0.99 && r.rotation[8] > 0.99, "facing the camera");
+}
+
+void flat_is_not_trackable() {
+    *uint8 t = alloc<uint8>(200 * 200);
+    defer free(t);
+    for (i in 0..200 * 200) t[i] = 90;
+    ArImageTracker tr = ar_image_tracker(ArGrayImage{data: t, width: 200, height: 200, stride: 200}, 0.1, 0);
+    defer ArImageTracker_free(&tr);
+    check(!ArImageTracker_trackable(&tr), "a flat picture is not trackable");
+    ArImageTrackerResult r = ArImageTracker_find(&tr, ArGrayImage{data: t, width: 200, height: 200, stride: 200}, 100.0, 100.0, 100.0, 100.0);
+    check(!r.found, "nor found");
+}
+
+void homography_recovered() {
+    double[9] want = {1.1, 0.05, 12.0, -0.03, 0.95, -7.0, 0.0002, -0.0001, 1.0};
+    float[80] src;
+    float[80] dst;
+    for (i in 0..40) {
+        double x = (double)((i * 37) % 300);
+        double y = (double)((i * 53) % 200);
+        double w = want[6] * x + want[7] * y + want[8];
+        src[i * 2] = (float)x;
+        src[i * 2 + 1] = (float)y;
+        dst[i * 2] = (float)((want[0] * x + want[1] * y + want[2]) / w);
+        dst[i * 2 + 1] = (float)((want[3] * x + want[4] * y + want[5]) / w);
+    }
+    // two outliers
+    dst[0] = dst[0] + 50.0;
+    dst[3] = dst[3] - 40.0;
+    double[9] h;
+    bool[40] inliers;
+    check(ar_find_homography(&src[0], &dst[0], 40, &h[0], &inliers[0]), "a homography is found");
+    check(!inliers[0] && !inliers[1] && inliers[2], "the outliers are left out");
+    bool close = true;
+    for (i in 0..9) {
+        if (!near_eq(h[i], want[i], fabs(want[i]) * 0.01 + 0.0005)) close = false;
+    }
+    check(close, "it is the homography the points came from");
+}
+
+int main() {
+    found_where_pasted();
+    flat_is_not_trackable();
+    homography_recovered();
+    if (failures > 0) return 1;
+    printf("ok\n");
+    return 0;
+}
