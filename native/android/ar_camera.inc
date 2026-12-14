@@ -98,6 +98,17 @@ int ar_native_max_exposure(double seconds) {
     return 0;
 }
 
+// ARCore has no high-resolution still while it runs: ar_capture_still is false.
+int ar_native_still(const char *path) {
+    (void)path;
+    return 0;
+}
+
+int ar_native_still_poll(double *info) {
+    (void)info;
+    return 0;
+}
+
 // Why the last start failed (ArFailure), with ARCore's status as the message.
 int ar_native_failure(char *message, int capacity) {
     if (message && capacity > 0) {

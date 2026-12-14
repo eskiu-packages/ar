@@ -92,6 +92,9 @@ mergeInto(LibraryManager.library, {
   ar_native_camera: function(info) { return 0; },
   ar_native_torch: function(on) { return 0; },
   ar_native_max_exposure: function(seconds) { return 0; },
+  // WebXR has no high-resolution still.
+  ar_native_still: function(path) { return 0; },
+  ar_native_still_poll: function(info) { return 0; },
   ar_native_failure: function(message, capacity) {
     if (message && capacity > 0) HEAPU8[message] = 0;
     return 0;
