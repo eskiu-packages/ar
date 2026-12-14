@@ -99,3 +99,29 @@ file (`.arobject`, scanned with Apple's scanning sample or Reality Composer) at 
 absolute path or an app asset's. Each frame's `objects` are the ones found (`ArTrackedObject`:
 id, target index and name, the reference object's pose, and its points' center and extent).
 iOS only: ARCore and WebXR do not detect objects, and there the list stays empty.
+
+## Without the platform: `<ar/tracker>`
+
+Where the AR runtime has no image tracking (a headset that only gives its passthrough camera's
+frames), `<ar/tracker>` finds a target in grayscale frames itself: ORB features on a small image
+pyramid, matched against the target's and fitted with a RANSAC homography. It gives the
+target's corners in the frame and its pose in the camera's optical frame (+X right, +Y down,
++Z forward, meters), from the camera's pinhole intrinsics and the target's physical width. It
+needs no device and no session; `ArImageTracker_find` only reads the tracker, so the search can
+run on a camera thread.
+
+```eskiu
+import <ar/tracker>;
+
+ArImageTracker poster = ar_image_tracker(ArGrayImage{data: gray, width: w, height: h, stride: w}, 0.42, 0);
+if (!ArImageTracker_trackable(&poster)) { /* too little texture to find */ }
+ArImageTrackerResult r = ArImageTracker_find(&poster, frame, fx, fy, cx, cy);
+if (r.found) {
+    // r.corners (pixels), r.rotation (row-major) and r.translation: a point (u, v, 0) on the
+    // poster, u along its width from its center and v down its height, is at R (u, v, 0) + t
+}
+ArImageTracker_free(&poster);
+```
+
+A frame about 640 pixels wide is enough at the distances a picture is read from, and twice as
+fast to search as 1280. A target needs at least `AR_TRACKER_MIN_INLIERS` (15) features.

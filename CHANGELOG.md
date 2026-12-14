@@ -14,6 +14,9 @@ All notable changes to this package are documented in this file. The format is b
   JPEG, with its pose and intrinsics (iOS 16 and later). iOS apps link CoreImage and ImageIO.
 - `ar_set_world_origin`, `ar_world_origin` and `ar_reset_world_origin`: a world origin moved by
   the app, applied to every pose, hit and anchor on every platform.
+- `<ar/tracker>`: a planar image target found in grayscale frames by ORB features and a RANSAC
+  homography, with its corners and pose (`ar_image_tracker`, `ArImageTracker_find`,
+  `ar_find_homography`), for a headset whose runtime has no image tracking. Runs anywhere.
 
 ## [0.2.4] - 2026-11-26
 
