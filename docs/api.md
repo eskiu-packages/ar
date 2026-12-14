@@ -960,6 +960,22 @@ ArMat4 ar_mat4_from(*double at)
 
 16 doubles from `at` as a matrix.
 
+### ar_world_pose
+
+```eskiu
+ArMat4 ar_world_pose(*double at)
+```
+
+A pose in the platform's world, from 16 doubles at `at`, in the app's world.
+
+### ar_platform_pose
+
+```eskiu
+ArMat4 ar_platform_pose(ArMat4 m)
+```
+
+A pose in the app's world, in the platform's.
+
 ### ar_mat4_finite
 
 ```eskiu
@@ -1398,7 +1414,34 @@ hooks in `<ar/ui>` do this for an eskiu-packages/ui app); ar_poll_frame then han
 void ar_session_stop()
 ```
 
-Stops the session ar_session_start started.
+Stops the session ar_session_start started; the next session's world starts at its own origin.
+
+### ar_set_world_origin
+
+```eskiu
+void ar_set_world_origin(ArMat4 relative)
+```
+
+Moves the world's origin to `relative`, a pose in the world as it is now (the platform's
+origin, or where an earlier call moved it): from the next frame every pose, hit, point and
+light direction is given from there, and rays and anchors are taken from there, on every
+platform (ARKit's setWorldOrigin, for ARCore and WebXR too). It lasts until the session stops.
+
+### ar_world_origin
+
+```eskiu
+ArMat4 ar_world_origin()
+```
+
+The world's origin in the platform's world (identity until ar_set_world_origin moves it).
+
+### ar_reset_world_origin
+
+```eskiu
+void ar_reset_world_origin()
+```
+
+Puts the world's origin back at the platform's.
 
 ### ar_poll_frame
 

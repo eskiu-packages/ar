@@ -12,6 +12,8 @@ All notable changes to this package are documented in this file. The format is b
 - `ar_session_failure` and `ArFailure`: why the last start failed, with ARCore's causes on Android.
 - `ar_capture_still` and `ar_still_result`: a picture at the sensor's full resolution written as a
   JPEG, with its pose and intrinsics (iOS 16 and later). iOS apps link CoreImage and ImageIO.
+- `ar_set_world_origin`, `ar_world_origin` and `ar_reset_world_origin`: a world origin moved by
+  the app, applied to every pose, hit and anchor on every platform.
 
 ## [0.2.4] - 2026-11-26
 

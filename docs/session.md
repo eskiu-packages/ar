@@ -180,6 +180,16 @@ On Android a hit test runs on the session's current frame, which may be a frame 
 than the one lent; on iOS it runs on the session too. The difference is a few milliseconds of
 movement.
 
+### The world's origin
+
+`ar_set_world_origin(relative)` moves the world's origin to a pose given in the world as it is
+now (ARKit's `setWorldOrigin`, on every platform): from the next frame the camera, planes,
+anchors, meshes, tracked images and objects, bodies, ARCore's face regions, points, hits and the
+light's direction are given from there, and `ar_hit_test_ray`, `ar_anchor_add` and
+`ar_anchor_add_hit` take theirs from there. Calls add up; `ar_world_origin()` is the origin in the
+platform's world and `ar_reset_world_origin()` puts it back. Stopping the session puts it back
+too.
+
 ## Threads and timing
 
 The handler runs on the UI thread, so it can set signals. A frame that arrives while the
