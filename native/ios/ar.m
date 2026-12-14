@@ -38,7 +38,19 @@ static int64_t planeId(NSUUID *identifier);
 #endif
 #import "ui_native.h"
 
-static void emit(const char *status) { ui_native_emit("ar", status); }
+// Why the last start failed (an ArFailure: 1 unsupported, 2 denied, 8 another error; 0 none)
+// and the platform's description of it (ar_native_failure).
+static int failure;
+static char failureMessage[256];
+
+static void emit(const char *status) {
+    if (!strcmp(status, "unsupported")) failure = 1;
+    else if (!strcmp(status, "denied")) failure = 2;
+    else if (!strcmp(status, "failed")) failure = 8;
+    else if (!strcmp(status, "running")) failure = 0;
+    if (failure != 8) failureMessage[0] = 0;
+    ui_native_emit("ar", status);
+}
 
 @interface EskiuArDelegate : NSObject <ARSessionDelegate>
 @end
@@ -109,6 +121,7 @@ static void garConfigure(int flags);
 
 - (void)session:(ARSession *)arSession didFailWithError:(NSError *)error {
     running = false;
+    snprintf(failureMessage, sizeof(failureMessage), "%s", error.localizedDescription.UTF8String ?: "");
     emit(error.code == ARErrorCodeCameraUnauthorized ? "denied" :
          error.code == ARErrorCodeUnsupportedConfiguration ? "unsupported" : "failed");
 }
@@ -173,6 +186,8 @@ static NSSet<ARReferenceImage *> *readyImages(void) {
     return ready;
 }
 
+static void applyCameraControls(void);
+
 // Runs config: a new session starts from scratch; new options on a running one keep the world.
 static void runWith(ARConfiguration *config) {
     ARSessionRunOptions options = running ? 0 : ARSessionRunOptionResetTracking | ARSessionRunOptionRemoveExistingAnchors;
@@ -184,6 +199,7 @@ static void runWith(ARConfiguration *config) {
     }
     running = true;
     [session runWithConfiguration:config options:options];
+    applyCameraControls();
 }
 
 // Runs the session with the current flags, picture size and the image targets validated so
@@ -471,5 +487,6 @@ int ar_native_frame_acquire(int64_t *image, double *camera) {
 }
 
 #include "ar_query.inc"
+#include "ar_camera.inc"
 #include "ar_depth.inc"
 #include "ar_arcore.inc"
