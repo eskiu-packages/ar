@@ -1,0 +1,12 @@
+// <ar/tracker>: a planar image target found in grayscale camera frames by its features alone,
+// for a platform whose AR runtime has no image tracking (a headset's passthrough camera).
+// ar_image_tracker learns a target's ORB features once; ArImageTracker_find looks for them in a
+// frame, fits a homography by RANSAC and gives the target's corners and its pose in the
+// camera's optical frame from the camera's intrinsics and the target's physical width. Needs
+// no device, so it runs and is tested anywhere.
+//
+// Ported from ReactVision's virocore VROImageTrackerORB (MIT, Copyright 2026 ReactVision).
+import <list>;
+
+import "_ar/orb.esk";
+import "_ar/image_tracker.esk";

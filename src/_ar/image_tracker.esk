@@ -1,0 +1,390 @@
+// _ar/image_tracker.esk: part of tracker.esk. A planar image target found in grayscale camera frames
+// by its features alone, for a platform whose AR runtime has no image tracking (a headset's
+// passthrough camera): ORB features (_ar/orb.esk) matched by Hamming distance with a ratio
+// test, a RANSAC homography, and the target's pose taken from the homography with the camera's
+// intrinsics and the target's physical width.
+//
+// Ported from ReactVision's virocore VROImageTrackerORB (MIT, Copyright 2026 ReactVision).
+
+// The fewest matching features a target is found with.
+const int AR_TRACKER_MIN_INLIERS = 15;
+const int _AR_TRACKER_MAX_HAMMING = 64;
+const float _AR_TRACKER_RATIO = 0.8;
+const int _AR_TRACKER_RANSAC_ITERATIONS = 1000;
+const double _AR_TRACKER_RANSAC_THRESHOLD = 4.0;
+
+// A target: its features, its size in pixels and its physical width (meters).
+struct ArImageTracker {
+    List<ArOrbFeature> features;
+    int width;
+    int height;
+    float physical_width;
+    int max_features;
+}
+
+// What ArImageTracker_find saw. corners: the target's corners in the frame's pixels (top left,
+// top right, bottom right, bottom left). rotation (row-major) and translation: the target in
+// the camera's optical frame (+X right, +Y down, +Z forward), meters, so a point (u, v, 0) on
+// the target, u along its width from its center and v down its height, is at
+// rotation * (u, v, 0) + translation.
+struct ArImageTrackerResult {
+    bool found;
+    int inliers;
+    float[8] corners;
+    float[9] rotation;
+    float[3] translation;
+}
+
+// --- the homography ---
+
+// Solves A x = b (n x n, row-major; A and b are overwritten) by Gaussian elimination with
+// partial pivoting.
+bool _ar_tr_solve(*double a, *double b, int n, *double x) {
+    for (col in 0..n) {
+        int piv = col;
+        for (r in col + 1..n) {
+            if (fabs(a[r * n + col]) > fabs(a[piv * n + col])) piv = r;
+        }
+        if (fabs(a[piv * n + col]) < 1e-12) return false;
+        if (piv != col) {
+            for (k in 0..n) {
+                double t = a[col * n + k];
+                a[col * n + k] = a[piv * n + k];
+                a[piv * n + k] = t;
+            }
+            double tb = b[col];
+            b[col] = b[piv];
+            b[piv] = tb;
+        }
+        for (r in col + 1..n) {
+            double f = a[r * n + col] / a[col * n + col];
+            for (k in col..n) a[r * n + k] -= f * a[col * n + k];
+            b[r] -= f * b[col];
+        }
+    }
+    int r = n - 1;
+    while (r >= 0) {
+        double s = b[r];
+        for (k in r + 1..n) s -= a[r * n + k] * x[k];
+        x[r] = s / a[r * n + r];
+        r--;
+    }
+    return true;
+}
+
+// The least-squares homography (h33 = 1) taking s to d (n points, x then y), through the
+// normal equations; exact for 4 points.
+bool _ar_tr_fit(*double s, *double d, int n, *double h) {
+    double[64] ata;
+    double[8] atb;
+    for (i in 0..64) ata[i] = 0.0;
+    for (i in 0..8) atb[i] = 0.0;
+    double[8] r1;
+    double[8] r2;
+    for (i in 0..n) {
+        double x = s[i * 2];
+        double y = s[i * 2 + 1];
+        double u = d[i * 2];
+        double v = d[i * 2 + 1];
+        r1[0] = x;
+        r1[1] = y;
+        r1[2] = 1.0;
+        r1[3] = 0.0;
+        r1[4] = 0.0;
+        r1[5] = 0.0;
+        r1[6] = -u * x;
+        r1[7] = -u * y;
+        r2[0] = 0.0;
+        r2[1] = 0.0;
+        r2[2] = 0.0;
+        r2[3] = x;
+        r2[4] = y;
+        r2[5] = 1.0;
+        r2[6] = -v * x;
+        r2[7] = -v * y;
+        for (a in 0..8) {
+            for (b in 0..8) ata[a * 8 + b] += r1[a] * r1[b] + r2[a] * r2[b];
+            atb[a] += r1[a] * u + r2[a] * v;
+        }
+    }
+    double[8] x8;
+    if (!_ar_tr_solve(&ata[0], &atb[0], 8, &x8[0])) return false;
+    for (i in 0..8) h[i] = x8[i];
+    h[8] = 1.0;
+    return true;
+}
+
+// Hartley normalization of n points p into out (centroid at the origin, mean distance sqrt 2);
+// the transform into t.
+void _ar_tr_normalizer(*float p, int n, *double out, *double t) {
+    double cx = 0.0;
+    double cy = 0.0;
+    for (i in 0..n) {
+        cx += (double)p[i * 2];
+        cy += (double)p[i * 2 + 1];
+    }
+    cx /= (double)n;
+    cy /= (double)n;
+    double md = 0.0;
+    for (i in 0..n) {
+        double dx = (double)p[i * 2] - cx;
+        double dy = (double)p[i * 2 + 1] - cy;
+        md += sqrt(dx * dx + dy * dy);
+    }
+    md /= (double)n;
+    double s = md > 0.0 ? sqrt(2.0) / md : 1.0;
+    for (i in 0..n) {
+        out[i * 2] = ((double)p[i * 2] - cx) * s;
+        out[i * 2 + 1] = ((double)p[i * 2 + 1] - cy) * s;
+    }
+    double[9] m = {s, 0.0, -s * cx, 0.0, s, -s * cy, 0.0, 0.0, 1.0};
+    for (i in 0..9) t[i] = m[i];
+}
+
+void _ar_tr_mul3(*double a, *double b, *double out) {
+    double[9] r;
+    for (i in 0..3) {
+        for (j in 0..3) {
+            double v = 0.0;
+            for (k in 0..3) v += a[i * 3 + k] * b[k * 3 + j];
+            r[i * 3 + j] = v;
+        }
+    }
+    for (i in 0..9) out[i] = r[i];
+}
+
+void _ar_tr_inv3(*double m, *double r) {
+    double det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    for (i in 0..9) r[i] = 0.0;
+    if (fabs(det) < 1e-15) return;
+    r[0] = (m[4] * m[8] - m[5] * m[7]) / det;
+    r[1] = (m[2] * m[7] - m[1] * m[8]) / det;
+    r[2] = (m[1] * m[5] - m[2] * m[4]) / det;
+    r[3] = (m[5] * m[6] - m[3] * m[8]) / det;
+    r[4] = (m[0] * m[8] - m[2] * m[6]) / det;
+    r[5] = (m[2] * m[3] - m[0] * m[5]) / det;
+    r[6] = (m[3] * m[7] - m[4] * m[6]) / det;
+    r[7] = (m[1] * m[6] - m[0] * m[7]) / det;
+    r[8] = (m[0] * m[4] - m[1] * m[3]) / det;
+}
+
+bool _ar_tr_project(*double h, double x, double y, *double u, *double v) {
+    double w = h[6] * x + h[7] * y + h[8];
+    if (fabs(w) < 1e-12) return false;
+    *u = (h[0] * x + h[1] * y + h[2]) / w;
+    *v = (h[3] * x + h[4] * y + h[5]) / w;
+    return true;
+}
+
+// The homography h (3x3, row-major, h33 = 1) taking the n points src to dst (x then y), by
+// RANSAC over 4-point fits refitted on every inlier; which pairs fit it into inliers (n). False
+// with fewer than AR_TRACKER_MIN_INLIERS inliers.
+bool ar_find_homography(*float src, *float dst, int n, *double h, *bool inliers) {
+    if (n < 4) return false;
+    *double ns = alloc<double>((int64)n * 2);
+    *double nd = alloc<double>((int64)n * 2);
+    *bool mask = alloc<bool>((int64)n);
+    *bool best_mask = alloc<bool>((int64)n);
+    defer free(ns);
+    defer free(nd);
+    defer free(mask);
+    defer free(best_mask);
+    double[9] ts;
+    double[9] td;
+    double[9] td_inv;
+    _ar_tr_normalizer(src, n, ns, &ts[0]);
+    _ar_tr_normalizer(dst, n, nd, &td[0]);
+    _ar_tr_inv3(&td[0], &td_inv[0]);
+    double thr = _AR_TRACKER_RANSAC_THRESHOLD * td[0];
+    double thr2 = thr * thr;
+    uint32 seed = 0x12345678;
+    int best = 0;
+    double[8] a;
+    double[8] b;
+    double[9] hh;
+    int[4] idx;
+    for (it in 0.._AR_TRACKER_RANSAC_ITERATIONS) {
+        for (k in 0..4) {
+            bool dup = true;
+            while (dup) {
+                idx[k] = (int)(_ar_orb_next(&seed) % (uint32)n);
+                dup = false;
+                for (j in 0..k) {
+                    if (idx[j] == idx[k]) dup = true;
+                }
+            }
+        }
+        for (k in 0..4) {
+            a[k * 2] = ns[idx[k] * 2];
+            a[k * 2 + 1] = ns[idx[k] * 2 + 1];
+            b[k * 2] = nd[idx[k] * 2];
+            b[k * 2 + 1] = nd[idx[k] * 2 + 1];
+        }
+        if (!_ar_tr_fit(&a[0], &b[0], 4, &hh[0])) continue;
+        int count = 0;
+        for (i in 0..n) {
+            mask[i] = false;
+            double u = 0.0;
+            double v = 0.0;
+            if (!_ar_tr_project(&hh[0], ns[i * 2], ns[i * 2 + 1], &u, &v)) continue;
+            double dx = u - nd[i * 2];
+            double dy = v - nd[i * 2 + 1];
+            if (dx * dx + dy * dy < thr2) {
+                mask[i] = true;
+                count++;
+            }
+        }
+        if (count > best) {
+            best = count;
+            memcpy((*void)best_mask, (*void)mask, (int64)n);
+            if ((double)best > (double)n * 0.9) break;
+        }
+    }
+    if (best < AR_TRACKER_MIN_INLIERS) return false;
+    *double ia = alloc<double>((int64)best * 2);
+    *double ib = alloc<double>((int64)best * 2);
+    defer free(ia);
+    defer free(ib);
+    int m = 0;
+    for (i in 0..n) {
+        if (!best_mask[i]) continue;
+        ia[m * 2] = ns[i * 2];
+        ia[m * 2 + 1] = ns[i * 2 + 1];
+        ib[m * 2] = nd[i * 2];
+        ib[m * 2 + 1] = nd[i * 2 + 1];
+        m++;
+    }
+    if (!_ar_tr_fit(ia, ib, m, &hh[0])) return false;
+    _ar_tr_mul3(&hh[0], &ts[0], h);
+    _ar_tr_mul3(&td_inv[0], h, h);
+    double h8 = h[8];
+    for (i in 0..9) h[i] /= h8;
+    for (i in 0..n) inliers[i] = best_mask[i];
+    return true;
+}
+
+// --- the tracker ---
+
+// A tracker for target (its picture) whose physical width is physical_width meters, keeping
+// at most max_features features per picture (1000 when 0 or less). Free it with
+// ArImageTracker_free.
+ArImageTracker ar_image_tracker(ArGrayImage target, float physical_width, int max_features) {
+    ArImageTracker t;
+    t.width = target.width;
+    t.height = target.height;
+    t.physical_width = physical_width;
+    t.max_features = max_features > 0 ? max_features : 1000;
+    ar_orb_detect(target, t.max_features, &t.features);
+    return t;
+}
+
+// Whether the target had enough texture to be found at all.
+bool ArImageTracker_trackable(*ArImageTracker self) {
+    return self.features.size >= AR_TRACKER_MIN_INLIERS;
+}
+
+// Frees the tracker's features.
+void ArImageTracker_free(*ArImageTracker self) {
+    List_free(&self.features);
+}
+
+// Looks for the target in frame, taken by a camera with the pinhole intrinsics fx, fy, cx, cy
+// (the frame's pixels). Reads the tracker only, so trackers can search on any thread.
+ArImageTrackerResult ArImageTracker_find(*ArImageTracker self, ArGrayImage frame, float fx, float fy, float cx, float cy) {
+    ArImageTrackerResult result;
+    result.found = false;
+    result.inliers = 0;
+    if (!ArImageTracker_trackable(self) || fx <= 0.0 || fy <= 0.0 || self.physical_width <= 0.0) return result;
+    List<ArOrbFeature> features;
+    defer List_free(&features);
+    ar_orb_detect(frame, self.max_features, &features);
+    if (features.size < AR_TRACKER_MIN_INLIERS) return result;
+    List<float> src;
+    List<float> dst;
+    defer List_free(&src);
+    defer List_free(&dst);
+    for (fi in 0..features.size) {
+        *ArOrbFeature f = &features.data[fi];
+        int best = 257;
+        int second = 257;
+        int found_at = -1;
+        for (ti in 0..self.features.size) {
+            int d = ar_orb_distance(f, &self.features.data[ti]);
+            if (d < best) {
+                second = best;
+                best = d;
+                found_at = ti;
+            } else if (d < second) {
+                second = d;
+            }
+        }
+        if (found_at >= 0 && best <= _AR_TRACKER_MAX_HAMMING && (float)best < _AR_TRACKER_RATIO * (float)second) {
+            List_push(&src, self.features.data[found_at].x);
+            List_push(&src, self.features.data[found_at].y);
+            List_push(&dst, f.x);
+            List_push(&dst, f.y);
+        }
+    }
+    int n = src.size / 2;
+    if (n < 4) return result;
+    double[9] h;
+    *bool mask = alloc<bool>((int64)n);
+    defer free(mask);
+    if (!ar_find_homography(src.data, dst.data, n, &h[0], mask)) return result;
+    for (i in 0..n) {
+        if (mask[i]) result.inliers++;
+    }
+    double tw = (double)self.width;
+    double th = (double)self.height;
+    double[8] corners = {0.0, 0.0, tw, 0.0, tw, th, 0.0, th};
+    for (i in 0..4) {
+        double u = 0.0;
+        double v = 0.0;
+        if (!_ar_tr_project(&h[0], corners[i * 2], corners[i * 2 + 1], &u, &v)) return result;
+        result.corners[i * 2] = (float)u;
+        result.corners[i * 2 + 1] = (float)v;
+    }
+    // target meters to target pixels, the homography, then K^-1: [r1 r2 t] up to scale
+    double s = (double)self.physical_width / tw;
+    double[9] mm = {1.0 / s, 0.0, tw / 2.0, 0.0, 1.0 / s, th / 2.0, 0.0, 0.0, 1.0};
+    double[9] kinv = {1.0 / (double)fx, 0.0, -(double)cx / (double)fx, 0.0, 1.0 / (double)fy, -(double)cy / (double)fy, 0.0, 0.0, 1.0};
+    double[9] bm;
+    _ar_tr_mul3(&h[0], &mm[0], &bm[0]);
+    _ar_tr_mul3(&kinv[0], &bm[0], &bm[0]);
+    double[3] b1 = {bm[0], bm[3], bm[6]};
+    double[3] b2 = {bm[1], bm[4], bm[7]};
+    double[3] b3 = {bm[2], bm[5], bm[8]};
+    double n1 = sqrt(b1[0] * b1[0] + b1[1] * b1[1] + b1[2] * b1[2]);
+    double n2 = sqrt(b2[0] * b2[0] + b2[1] * b2[1] + b2[2] * b2[2]);
+    if (n1 < 1e-12 || n2 < 1e-12) return result;
+    double lambda = 2.0 / (n1 + n2);
+    // the target is in front of the camera
+    if (b3[2] * lambda < 0.0) lambda = -lambda;
+    double[3] r1;
+    double[3] r2;
+    double[3] r3;
+    double[3] t;
+    for (i in 0..3) {
+        r1[i] = b1[i] * lambda;
+        r2[i] = b2[i] * lambda;
+        t[i] = b3[i] * lambda;
+    }
+    // the homography's columns are only nearly a rotation: made orthonormal
+    double l1 = sqrt(r1[0] * r1[0] + r1[1] * r1[1] + r1[2] * r1[2]);
+    for (i in 0..3) r1[i] /= l1;
+    double d = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
+    for (i in 0..3) r2[i] -= d * r1[i];
+    double l2 = sqrt(r2[0] * r2[0] + r2[1] * r2[1] + r2[2] * r2[2]);
+    for (i in 0..3) r2[i] /= l2;
+    r3[0] = r1[1] * r2[2] - r1[2] * r2[1];
+    r3[1] = r1[2] * r2[0] - r1[0] * r2[2];
+    r3[2] = r1[0] * r2[1] - r1[1] * r2[0];
+    for (i in 0..3) {
+        result.rotation[i * 3] = (float)r1[i];
+        result.rotation[i * 3 + 1] = (float)r2[i];
+        result.rotation[i * 3 + 2] = (float)r3[i];
+        result.translation[i] = (float)t[i];
+    }
+    result.found = true;
+    return result;
+}

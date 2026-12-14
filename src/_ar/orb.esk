@@ -1,0 +1,294 @@
+// _ar/orb.esk: part of tracker.esk. ORB features for ar_image_tracker: FAST-9 corners on a four-level
+// image pyramid (1.3 apart), kept as local maxima up to a budget per level, each with its
+// intensity-centroid angle and a 256-bit descriptor rotated by it (BRIEF pairs over a 5x5 box
+// blur).
+//
+// Ported from ReactVision's virocore VROImageTrackerORB (MIT, Copyright 2026 ReactVision).
+
+import <mem>;
+import <libc>;
+import <math>;
+import <sort>;
+
+// A grayscale picture: width x height bytes, rows stride bytes apart.
+struct ArGrayImage {
+    *uint8 data;
+    int width;
+    int height;
+    int stride;
+}
+
+// A feature: where it is in the picture's own pixels (level 0), its angle (radians), the
+// pyramid level it was found on, and its 256-bit descriptor.
+struct ArOrbFeature {
+    float x;
+    float y;
+    float angle;
+    int level;
+    uint32[8] desc;
+}
+
+const int _AR_ORB_LEVELS = 4;
+const float _AR_ORB_LEVEL_SCALE = 1.3;
+const int _AR_ORB_FAST_THRESHOLD = 20;
+const int _AR_ORB_BORDER = 20;
+const int _AR_ORB_ORIENTATION_RADIUS = 15;
+const int _AR_ORB_PATTERN_RADIUS = 13;
+
+struct _ArPlane8 {
+    *uint8 px;
+    int w;
+    int h;
+}
+
+struct _ArOrbCand {
+    int x;
+    int y;
+    int s;
+}
+
+// the 256 point pairs (x1, y1, x2, y2), the same on every run
+int[1024] _ar_orb_pat;
+bool _ar_orb_pat_ready = false;
+int[32] _ar_orb_circle = {0, -3, 1, -3, 2, -2, 3, -1, 3, 0, 3, 1, 2, 2, 1, 3, 0, 3, -1, 3, -2, 2, -3, 1, -3, 0, -3, -1, -2, -2, -1, -3};
+
+int _ar_orb_round(double v) {
+    return (int)round(v);
+}
+
+int _ar_orb_at(*_ArPlane8 p, int x, int y) {
+    return (int)p.px[(int64)y * (int64)p.w + (int64)x];
+}
+
+uint32 _ar_orb_next(*uint32 s) {
+    uint32 v = *s;
+    v = v ^ (v << 13);
+    v = v ^ (v >> 17);
+    v = v ^ (v << 5);
+    *s = v;
+    return v;
+}
+
+// a roughly Gaussian coordinate (a sum of three uniforms) clamped to the pattern's radius
+int _ar_orb_coord(*uint32 s) {
+    int v = 0;
+    for (i in 0..3) v += (int)(_ar_orb_next(s) % 19) - 9;
+    if (v < -_AR_ORB_PATTERN_RADIUS) return -_AR_ORB_PATTERN_RADIUS;
+    if (v > _AR_ORB_PATTERN_RADIUS) return _AR_ORB_PATTERN_RADIUS;
+    return v;
+}
+
+void _ar_orb_pattern() {
+    if (_ar_orb_pat_ready) return;
+    uint32 s = 0x9E3779B9;
+    int n = 0;
+    int r2 = _AR_ORB_PATTERN_RADIUS * _AR_ORB_PATTERN_RADIUS;
+    while (n < 256) {
+        int x1 = _ar_orb_coord(&s);
+        int y1 = _ar_orb_coord(&s);
+        int x2 = _ar_orb_coord(&s);
+        int y2 = _ar_orb_coord(&s);
+        if (x1 * x1 + y1 * y1 > r2) continue;
+        if (x2 * x2 + y2 * y2 > r2) continue;
+        if (x1 == x2 && y1 == y2) continue;
+        _ar_orb_pat[n * 4] = x1;
+        _ar_orb_pat[n * 4 + 1] = y1;
+        _ar_orb_pat[n * 4 + 2] = x2;
+        _ar_orb_pat[n * 4 + 3] = y2;
+        n++;
+    }
+    _ar_orb_pat_ready = true;
+}
+
+_ArPlane8 _ar_orb_from(ArGrayImage img) {
+    _ArPlane8 p;
+    p.w = img.width;
+    p.h = img.height;
+    p.px = alloc<uint8>((int64)p.w * (int64)p.h);
+    for (y in 0..p.h) memcpy(p.px + (int64)y * (int64)p.w, img.data + (int64)y * (int64)img.stride, (int64)p.w);
+    return p;
+}
+
+// src scaled down by scale, bilinear
+_ArPlane8 _ar_orb_downscale(*_ArPlane8 src, float scale) {
+    _ArPlane8 d;
+    d.w = _ar_orb_round((double)((float)src.w / scale));
+    d.h = _ar_orb_round((double)((float)src.h / scale));
+    if (d.w < 1) d.w = 1;
+    if (d.h < 1) d.h = 1;
+    d.px = alloc<uint8>((int64)d.w * (int64)d.h);
+    for (y in 0..d.h) {
+        float sy = ((float)y + 0.5) * scale - 0.5;
+        if (sy > (float)src.h - 1.001) sy = (float)src.h - 1.001;
+        if (sy < 0.0) sy = 0.0;
+        int y0 = (int)sy;
+        float fy = sy - (float)y0;
+        for (x in 0..d.w) {
+            float sx = ((float)x + 0.5) * scale - 0.5;
+            if (sx > (float)src.w - 1.001) sx = (float)src.w - 1.001;
+            if (sx < 0.0) sx = 0.0;
+            int x0 = (int)sx;
+            float fx = sx - (float)x0;
+            float v = (float)_ar_orb_at(src, x0, y0) * (1.0 - fx) * (1.0 - fy) + (float)_ar_orb_at(src, x0 + 1, y0) * fx * (1.0 - fy)
+                + (float)_ar_orb_at(src, x0, y0 + 1) * (1.0 - fx) * fy + (float)_ar_orb_at(src, x0 + 1, y0 + 1) * fx * fy;
+            d.px[(int64)y * (int64)d.w + (int64)x] = (uint8)_ar_orb_round((double)v);
+        }
+    }
+    return d;
+}
+
+// a 5x5 box blur (the borders kept)
+_ArPlane8 _ar_orb_blur(*_ArPlane8 src) {
+    int64 n = (int64)src.w * (int64)src.h;
+    _ArPlane8 tmp = _ArPlane8{px: alloc<uint8>(n), w: src.w, h: src.h};
+    _ArPlane8 out = _ArPlane8{px: alloc<uint8>(n), w: src.w, h: src.h};
+    memcpy(tmp.px, src.px, n);
+    memcpy(out.px, src.px, n);
+    for (y in 0..src.h) {
+        for (x in 2..src.w - 2) {
+            int s = 0;
+            for (k in -2..3) s += _ar_orb_at(src, x + k, y);
+            tmp.px[(int64)y * (int64)src.w + (int64)x] = (uint8)(s / 5);
+        }
+    }
+    for (y in 2..src.h - 2) {
+        for (x in 0..src.w) {
+            int s = 0;
+            for (k in -2..3) s += _ar_orb_at(&tmp, x, y + k);
+            out.px[(int64)y * (int64)src.w + (int64)x] = (uint8)(s / 5);
+        }
+    }
+    free(tmp.px);
+    return out;
+}
+
+// the FAST-9 score, or 0 when the pixel is not a corner
+int _ar_orb_fast(*_ArPlane8 p, int x, int y) {
+    int c = _ar_orb_at(p, x, y);
+    int[16] ring;
+    for (i in 0..16) ring[i] = _ar_orb_at(p, x + _ar_orb_circle[i * 2], y + _ar_orb_circle[i * 2 + 1]);
+    int sign = -1;
+    while (sign <= 1) {
+        int run = 0;
+        for (i in 0..25) {
+            int d = (ring[i % 16] - c) * sign;
+            run = d > _AR_ORB_FAST_THRESHOLD ? run + 1 : 0;
+            if (run >= 9) {
+                int score = 0;
+                for (k in 0..16) {
+                    int e = (ring[k] - c) * sign - _AR_ORB_FAST_THRESHOLD;
+                    if (e > 0) score += e;
+                }
+                return score;
+            }
+        }
+        sign += 2;
+    }
+    return 0;
+}
+
+float _ar_orb_orientation(*_ArPlane8 p, int x, int y) {
+    double m01 = 0.0;
+    double m10 = 0.0;
+    int r = _AR_ORB_ORIENTATION_RADIUS;
+    for (dy in -r..r + 1) {
+        int span = (int)sqrt((double)(r * r - dy * dy));
+        for (dx in -span..span + 1) {
+            int v = _ar_orb_at(p, x + dx, y + dy);
+            m10 += (double)(dx * v);
+            m01 += (double)(dy * v);
+        }
+    }
+    return (float)atan2(m01, m10);
+}
+
+int _ar_orb_cand_order(*_ArOrbCand a, *_ArOrbCand b) {
+    if (a.s > b.s) return -1;
+    if (a.s < b.s) return 1;
+    return 0;
+}
+
+// The features of image, about max_features of them over the pyramid's levels, into out.
+void ar_orb_detect(ArGrayImage image, int max_features, List<ArOrbFeature>* out) {
+    int border = _AR_ORB_BORDER;
+    if (image.data == null || image.width < 2 * border + 1 || image.height < 2 * border + 1) return;
+    _ar_orb_pattern();
+    _ArPlane8 level = _ar_orb_from(image);
+    float scale = 1.0;
+    double ls2 = (double)(_AR_ORB_LEVEL_SCALE * _AR_ORB_LEVEL_SCALE);
+    double total = 0.0;
+    for (l in 0.._AR_ORB_LEVELS) total += 1.0 / pow(ls2, (double)l);
+    List<_ArOrbCand> cands;
+    defer List_free(&cands);
+    for (l in 0.._AR_ORB_LEVELS) {
+        if (l > 0) {
+            _ArPlane8 next = _ar_orb_downscale(&level, _AR_ORB_LEVEL_SCALE);
+            free(level.px);
+            level = next;
+            scale *= _AR_ORB_LEVEL_SCALE;
+        }
+        if (level.w < 2 * border + 1 || level.h < 2 * border + 1) break;
+        int budget = _ar_orb_round((double)max_features / pow(ls2, (double)l) / total);
+        *int score = alloc<int>((int64)level.w * (int64)level.h);
+        for (y in border..level.h - border) {
+            for (x in border..level.w - border) score[(int64)y * (int64)level.w + (int64)x] = _ar_orb_fast(&level, x, y);
+        }
+        List_clear(&cands);
+        for (y in border..level.h - border) {
+            for (x in border..level.w - border) {
+                int s = score[(int64)y * (int64)level.w + (int64)x];
+                if (s == 0) continue;
+                bool peak = true;
+                for (dy in -1..2) {
+                    for (dx in -1..2) {
+                        if ((dx != 0 || dy != 0) && score[(int64)(y + dy) * (int64)level.w + (int64)(x + dx)] > s) peak = false;
+                    }
+                }
+                if (peak) List_push(&cands, _ArOrbCand{x: x, y: y, s: s});
+            }
+        }
+        free(score);
+        sort<_ArOrbCand>(cands.data, cands.size, _ar_orb_cand_order);
+        int keep = cands.size < budget ? cands.size : (budget > 0 ? budget : 0);
+        _ArPlane8 smooth = _ar_orb_blur(&level);
+        for (ci in 0..keep) {
+            _ArOrbCand c = cands.data[ci];
+            ArOrbFeature f;
+            f.angle = _ar_orb_orientation(&level, c.x, c.y);
+            f.x = ((float)c.x + 0.5) * scale - 0.5;
+            f.y = ((float)c.y + 0.5) * scale - 0.5;
+            f.level = l;
+            for (k in 0..8) f.desc[k] = 0;
+            float ca = cosf(f.angle);
+            float sa = sinf(f.angle);
+            for (i in 0..256) {
+                float px1 = (float)_ar_orb_pat[i * 4];
+                float py1 = (float)_ar_orb_pat[i * 4 + 1];
+                float px2 = (float)_ar_orb_pat[i * 4 + 2];
+                float py2 = (float)_ar_orb_pat[i * 4 + 3];
+                int ax = c.x + _ar_orb_round((double)(px1 * ca - py1 * sa));
+                int ay = c.y + _ar_orb_round((double)(px1 * sa + py1 * ca));
+                int bx = c.x + _ar_orb_round((double)(px2 * ca - py2 * sa));
+                int by = c.y + _ar_orb_round((double)(px2 * sa + py2 * ca));
+                if (_ar_orb_at(&smooth, ax, ay) < _ar_orb_at(&smooth, bx, by)) f.desc[i >> 5] = f.desc[i >> 5] | ((uint32)1 << (uint32)(i & 31));
+            }
+            List_push(out, f);
+        }
+        free(smooth.px);
+    }
+    free(level.px);
+}
+
+int _ar_orb_popcount(uint32 x) {
+    uint32 v = x - ((x >> 1) & 0x55555555);
+    v = (v & 0x33333333) + ((v >> 2) & 0x33333333);
+    v = (v + (v >> 4)) & 0x0F0F0F0F;
+    return (int)((v * 0x01010101) >> 24);
+}
+
+// The Hamming distance between two features' descriptors.
+int ar_orb_distance(*ArOrbFeature a, *ArOrbFeature b) {
+    int d = 0;
+    for (i in 0..8) d += _ar_orb_popcount(a.desc[i] ^ b.desc[i]);
+    return d;
+}
