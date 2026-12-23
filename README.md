@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/eskiu-packages/ar/actions/workflows/ci.yml?query=branch%3Adevelop"><img src="https://github.com/eskiu-packages/ar/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a>
-  <img src="https://img.shields.io/badge/version-0.2.4-6448d4" alt="Version 0.2.4">
+  <img src="https://img.shields.io/badge/version-0.2.5-6448d4" alt="Version 0.2.5">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 

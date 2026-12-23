@@ -3,7 +3,7 @@
 All notable changes to this package are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.5] - 2026-12-23
 
 ### Added
 
@@ -18,7 +18,7 @@ All notable changes to this package are documented in this file. The format is b
   homography, with its corners and pose (`ar_image_tracker`, `ArImageTracker_find`,
   `ar_find_homography`), for a headset whose runtime has no image tracking. Runs anywhere.
 
-## [0.2.4] - 2026-11-26
+## [0.2.4]
 
 ### Changed
 
