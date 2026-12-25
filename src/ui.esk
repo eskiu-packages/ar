@@ -39,8 +39,12 @@ void use_ar_session(ArOptions options, escaping fn(*ArFrame)->void on_frame) {
         if (new_images) { ar_send_images(options.images, options.image_count, options.tracked_images); }
         ar_session_flags = flags;
         ar_native_session(1, flags, options.image_width, options.image_height);
-    } else if (!held.asked && new_images) {
+    } else if (!held.asked) {
+        // also none: the platform keeps the last session's targets until told
         ar_send_images(options.images, options.image_count, options.tracked_images);
+    } else if (options.depth_model_scale != held.options.depth_model_scale || options.depth_model_fps != held.options.depth_model_fps) {
+        // the model's scale and rate are read as it runs: the session goes on
+        ar_send_depth_model(options);
     }
     held.images_key = images;
     held.options = options;

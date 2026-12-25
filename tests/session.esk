@@ -451,6 +451,7 @@ void lend_frame() {
 *Signal<int> mounted;
 *Signal<int> vertical;
 *Signal<int> target_count;
+*Signal<int> model_scale;
 ArImageTarget[3] targets;
 uint8[8] target_rgba;
 int seen_images;
@@ -475,7 +476,8 @@ int64 anchor_id;
 void Screen() {
     Scope("Screen", Key{}) {
         use_ar_status(void(int status) { seen_status = status; });
-        ArOptions options = ArOptions{vertical: vertical.get() != 0, points: true, depth: true};
+        ArOptions options = ArOptions{vertical: vertical.get() != 0, points: true, depth: true, depth_model: "/models/depth.mlmodelc",
+                                      depth_model_scale: (float)model_scale.get() / 100.0};
         options.images = &targets[0];
         options.image_count = target_count.get();
         use_ar_session(options, void(*ArFrame frame) {
@@ -597,6 +599,7 @@ void hook() {
     mounted = signal_new<int>(1);
     vertical = signal_new<int>(0);
     target_count = signal_new<int>(3);
+    model_scale = signal_new<int>(100);
     // A 2x1 RGBA picture (white, red), a file, and one with no width in meters.
     target_rgba[0] = 255; target_rgba[1] = 255; target_rgba[2] = 255; target_rgba[3] = 255;
     target_rgba[4] = 255; target_rgba[5] = 0; target_rgba[6] = 0; target_rgba[7] = 255;
@@ -608,7 +611,7 @@ void hook() {
     }
     ui_frame();
     check(session_on == 1 && session_width == 1280 && session_height == 720, "mounting starts the session");
-    check(session_flags == (AR_FLAG_HORIZONTAL | AR_FLAG_LIGHT | AR_FLAG_DEPTH | AR_FLAG_POINTS | AR_FLAG_IMAGES), "the default flags");
+    check(session_flags == (AR_FLAG_HORIZONTAL | AR_FLAG_LIGHT | AR_FLAG_DEPTH | AR_FLAG_POINTS | AR_FLAG_IMAGES | AR_FLAG_DEPTH_MODEL), "the default flags");
     check(images_sets == 1 && images_count == 3 && images_added == 3 && images_tracked == 1, "the targets go before the session starts");
     check(image_width == 2 && image_gray[0] == 255 && image_gray[1] == 77 && image_physical == 0.5, "RGBA as gray");
     check(strcmp(image_path, "/sdcard/cover.png") == 0, "an absolute path as it is");
@@ -681,9 +684,20 @@ void hook() {
     ui_frame();
     check(session_calls == calls + 1, "the same options are not sent again");
 
+    model_scale.set(50);
+    ui_frame();
+    check(session_calls == calls + 1 && model_scale_sent == 0.5, "the depth model's scale is applied, the session goes on");
+
     mounted.set(0);
     ui_frame();
     check(session_on == 0, "unmounting stops the session");
+    // the next session has no targets: the platform is told, or it would track the last ones
+    target_count.set(0);
+    mounted.set(1);
+    ui_frame();
+    check(session_on == 1 && images_count == 0, "a session without targets clears the last one's");
+    mounted.set(0);
+    ui_frame();
     lend_frame();
     ui_event_native("ar_frame", "frame");
     ui_frame();
@@ -692,6 +706,7 @@ void hook() {
     mounted.free();
     vertical.free();
     target_count.free();
+    model_scale.free();
 }
 
 // eskiu-gpu's GpuYuvImage and ui-camera's CameraFrame, field for field, so a pointer to an

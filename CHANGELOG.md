@@ -3,6 +3,13 @@
 All notable changes to this package are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `use_ar_session` without image targets, after a session that had them, tracks none; it went on with the last session's.
+- A change of `depth_model_scale` or `depth_model_fps` alone is applied, without starting the session again.
+
 ## [0.2.5] - 2026-12-23
 
 ### Changed
