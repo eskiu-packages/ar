@@ -5,6 +5,10 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [0.2.5] - 2026-12-23
 
+### Changed
+
+- Depends on ui 0.8.1.
+
 ### Added
 
 - `ArFrame.exposure` and `ArFrame.iso`: the sensor's exposure and sensitivity for each picture.
