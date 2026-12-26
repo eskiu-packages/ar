@@ -5,12 +5,18 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-25
+
+### Changed
+
+- Depends on ui 0.9.0.
+
 ### Fixed
 
 - `use_ar_session` without image targets, after a session that had them, tracks none; it went on with the last session's.
 - A change of `depth_model_scale` or `depth_model_fps` alone is applied, without starting the session again.
 
-## [0.2.5] - 2026-12-23
+## [0.2.5]
 
 ### Changed
 
