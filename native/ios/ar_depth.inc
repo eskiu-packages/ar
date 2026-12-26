@@ -330,3 +330,20 @@ void ar_native_anchor_remove(double id) {
     [anchorIds removeObjectForKey:anchor.identifier];
     [session removeAnchor:anchor];
 }
+
+// The confidence of the sensor's depth (ARConfidenceLevel, a byte a pixel), rows tight.
+int ar_native_depth_confidence(uint8_t *out, int capacity, int *size) {
+    size[0] = size[1] = 0;
+    CVPixelBufferRef map = lent.sceneDepth.confidenceMap;
+    if (!map || CVPixelBufferGetPixelFormatType(map) != kCVPixelFormatType_OneComponent8) return 0;
+    if (CVPixelBufferLockBaseAddress(map, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return 0;
+    size_t w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map), row = CVPixelBufferGetBytesPerRow(map);
+    size[0] = (int)w;
+    size[1] = (int)h;
+    if (out && w * h <= (size_t)capacity) {
+        const uint8_t *from = CVPixelBufferGetBaseAddress(map);
+        for (size_t y = 0; y < h; y++) memcpy(out + y * w, from + y * row, w);
+    }
+    CVPixelBufferUnlockBaseAddress(map, kCVPixelBufferLock_ReadOnly);
+    return 1;
+}

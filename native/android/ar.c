@@ -70,6 +70,7 @@ typedef struct {
     int anchor_count;
     double anchors[MAX_ANCHORS][18];
     float *points;
+    int32_t *point_ids;
     int point_count;
     double light[42];
     int has_light;
@@ -407,6 +408,10 @@ static void readPoints(Snapshot *s) {
     if (data && s->points && n > 0) {
         memcpy(s->points, data, sizeof(float) * 4 * (size_t)n);
         s->point_count = n;
+        const int32_t *ids = NULL;
+        if (p_ArPointCloud_getPointIds) p_ArPointCloud_getPointIds(session, cloud, &ids);
+        if (!s->point_ids) s->point_ids = malloc(sizeof(int32_t) * MAX_POINTS);
+        for (int i = 0; s->point_ids && i < n; i++) s->point_ids[i] = ids ? ids[i] : i;
     }
     p_ArPointCloud_release(cloud);
 }

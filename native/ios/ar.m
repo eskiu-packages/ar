@@ -191,9 +191,11 @@ static NSSet<ARReferenceImage *> *readyImages(void) {
 static void applyCameraControls(void);
 
 // Runs config: a new session starts from scratch; new options on a running one keep the world.
+static ARSessionRunOptions resetOptions;
 static void runWith(ARConfiguration *config) {
-    ARSessionRunOptions options = running ? 0 : ARSessionRunOptionResetTracking | ARSessionRunOptionRemoveExistingAnchors;
-    if (!running) {
+    ARSessionRunOptions options = running ? resetOptions : ARSessionRunOptionResetTracking | ARSessionRunOptionRemoveExistingAnchors;
+    resetOptions = 0;
+    if (options & ARSessionRunOptionRemoveExistingAnchors) {
         [planeIds removeAllObjects];
         [anchorIds removeAllObjects];
         [anchorsById removeAllObjects];
@@ -286,6 +288,14 @@ static bool runConfiguration(void) {
 
 // Bumped by each start and stop, so a start still queued when a stop comes does nothing.
 static int startGeneration;
+
+// ar_session_reset, on the running session with its own configuration.
+int ar_native_reset(int tracking, int anchors) {
+    if (!session || !running) return 0;
+    resetOptions = (tracking ? ARSessionRunOptionResetTracking : 0) | (anchors ? ARSessionRunOptionRemoveExistingAnchors : 0);
+    if (!resetOptions) return 1;
+    return runConfiguration() ? 1 : 0;
+}
 
 void ar_native_session(int on, int flags, int width, int height) {
     startGeneration++;

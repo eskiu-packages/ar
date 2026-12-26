@@ -22,6 +22,9 @@ extern int ar_native_plane(int index, *double info, *float polygon, int max_poin
 extern int ar_native_anchor_count();
 extern void ar_native_anchor(int index, *double info);
 extern int ar_native_points(*float out, int max_points);
+extern int ar_native_point_ids(*double out, int max_points);
+extern int ar_native_depth_confidence(*uint8 out, int capacity, *int size);
+extern int ar_native_reset(int tracking, int anchors);
 extern int ar_native_light(*double info);
 extern int ar_native_camera(*double info);
 extern int ar_native_torch(int on);

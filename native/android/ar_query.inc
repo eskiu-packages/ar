@@ -91,6 +91,23 @@ void ar_native_anchor(int index, double *info) {
     if (s && index >= 0 && index < s->anchor_count) memcpy(info, s->anchors[index], sizeof(double) * 18);
 }
 
+int ar_native_point_ids(double *out, int max_points) {
+    Snapshot *s = lentSnapshot();
+    if (!s || !s->points || !s->point_ids) return 0;
+    int n = s->point_count < max_points ? s->point_count : max_points;
+    for (int i = 0; i < n; i++) out[i] = s->point_ids[i];
+    return n;
+}
+
+// The depth image ARCore gives (smoothed) has no confidence of its own.
+int ar_native_depth_confidence(uint8_t *out, int capacity, int *size) {
+    size[0] = size[1] = 0;
+    return 0;
+}
+
+// ARCore resets nothing of a session it keeps.
+int ar_native_reset(int tracking, int anchors) { return 0; }
+
 int ar_native_points(float *out, int max_points) {
     Snapshot *s = lentSnapshot();
     if (!s || !s->points) return 0;

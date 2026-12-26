@@ -81,6 +81,13 @@ mergeInto(LibraryManager.library, {
   },
   // WebXR has no feature points.
   ar_native_points: function(out, maxPoints) { return 0; },
+  ar_native_point_ids: function(out, maxPoints) { return 0; },
+  ar_native_depth_confidence: function(out, capacity, size) {
+    HEAP32[size >> 2] = 0;
+    HEAP32[(size >> 2) + 1] = 0;
+    return 0;
+  },
+  ar_native_reset: function(tracking, anchors) { return 0; },
   ar_native_light__deps: ['$arDoubles'],
   ar_native_light: function(info) {
     const frame = window.eskiuAr && window.eskiuAr.lent();

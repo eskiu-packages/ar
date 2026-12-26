@@ -225,6 +225,17 @@ void ar_native_tracked_image(int index, double *info) {
     info[21] = size.height * scale;
 }
 
+// The points' identifiers, exact as doubles up to 2^53 (the higher bits are dropped).
+int ar_native_point_ids(double *out, int max_points) {
+    ARPointCloud *cloud = lent.rawFeaturePoints;
+    if (!cloud) return 0;
+    int n = (int)cloud.count;
+    if (n > max_points) n = max_points;
+    const uint64_t *ids = cloud.identifiers;
+    for (int i = 0; i < n; i++) out[i] = (double)(ids[i] & ((1ULL << 53) - 1));
+    return n;
+}
+
 int ar_native_points(float *out, int max_points) {
     ARPointCloud *cloud = lent.rawFeaturePoints;
     if (!cloud) return 0;

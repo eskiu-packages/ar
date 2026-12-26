@@ -5,6 +5,14 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- `ar_point_ids`: the ids of the frame's feature points, which stay from frame to frame
+  (iOS and Android).
+- `ar_depth_confidence`: how sure the sensor is of each depth pixel (ARKit's LiDAR).
+- `ar_session_reset`: a running session's tracking, its planes and anchors, or both, reset
+  (iOS).
+
 ## [0.2.6] - 2026-12-25
 
 ### Changed

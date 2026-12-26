@@ -133,6 +133,13 @@ int ar_native_torch(int on) {
     torch_asked = on;
     return 1;
 }
+int ar_native_point_ids(*double out, int max_points) {
+    for (i in 0..max_points) out[i] = 100.0 + (double)i;
+    return max_points;
+}
+int ar_native_depth_confidence(*uint8 out, int capacity, *int size) { return 0; }
+int ar_native_reset(int tracking, int anchors) { return 0; }
+
 int ar_native_max_exposure(double seconds) {
     max_exposure_asked = seconds;
     return 0;

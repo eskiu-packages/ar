@@ -180,6 +180,7 @@ enum {
     X(void, ArImage_release, (ArImage *image)) \
     X(void, ArPointCloud_getNumberOfPoints, (const ArSession *session, const ArPointCloud *point_cloud, int32_t *out_number_of_points)) \
     X(void, ArPointCloud_getData, (const ArSession *session, const ArPointCloud *point_cloud, const float **out_point_cloud_data)) \
+    X(void, ArPointCloud_getPointIds, (const ArSession *session, const ArPointCloud *point_cloud, const int32_t **out_point_ids)) \
     X(void, ArPointCloud_release, (ArPointCloud *point_cloud)) \
     X(void, ArLightEstimate_create, (const ArSession *session, ArLightEstimate **out_light_estimate)) \
     X(void, ArLightEstimate_destroy, (ArLightEstimate *light_estimate)) \

@@ -25,6 +25,41 @@ bool ar_set_max_exposure(float seconds) {
     return ar_native_max_exposure((double)seconds) != 0;
 }
 
+// The ids of the frame's feature points (ArFrame.points, in the same order) into out, at most
+// count; how many the platform gave (0 on the web). A point keeps its id from one frame to the
+// next. Call it in the frame's handler.
+int ar_point_ids(*int64 out, int count) {
+    int done = 0;
+    static double[512] part;
+    static List<double> all;
+    if (count > 512) List_resize(&all, count);
+    *double ids = count > 512 ? all.data : &part[0];
+    int n = count > 0 ? ar_native_point_ids(ids, count) : 0;
+    while (done < n) {
+        out[done] = (int64)ids[done];
+        done++;
+    }
+    return n;
+}
+
+// How sure the sensor is of the frame's depth image (ARKit's LiDAR; false elsewhere): one byte
+// a pixel, 0 low, 1 medium, 2 high, rows tight, into out when capacity bytes hold them, and its
+// size. Call it in the frame's handler.
+bool ar_depth_confidence(*uint8 out, int capacity, *int width, *int height) {
+    int[2] size = {0, 0};
+    int got = ar_native_depth_confidence(out, capacity, &size[0]);
+    *width = size[0];
+    *height = size[1];
+    return got != 0;
+}
+
+// Resets parts of the running session: its tracking (the world starts again where the camera
+// is) and what it found or was given (planes and anchors). False where the platform cannot
+// reset a session it keeps (Android, the web): stop it and start it again.
+bool ar_session_reset(bool tracking, bool anchors) {
+    return ar_native_reset(tracking ? 1 : 0, anchors ? 1 : 0) != 0;
+}
+
 // Why the last start failed (an ArFailure; ArFailureNone when it did not), with the platform's
 // description in message (capacity bytes; may be empty).
 int ar_session_failure(*char message, int capacity) {
