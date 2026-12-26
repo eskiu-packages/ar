@@ -5,6 +5,8 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-26
+
 ### Added
 
 - `ar_point_ids`: the ids of the frame's feature points, which stay from frame to frame
@@ -13,7 +15,7 @@ All notable changes to this package are documented in this file. The format is b
 - `ar_session_reset`: a running session's tracking, its planes and anchors, or both, reset
   (iOS).
 
-## [0.2.6] - 2026-12-25
+## [0.2.6]
 
 ### Changed
 
