@@ -1489,6 +1489,36 @@ in a dark room smears its pictures less at the cost of a darker, noisier picture
 gives the camera its own. iOS 16 and later; false where the platform has no such control
 (Android).
 
+### ar_point_ids
+
+```eskiu
+int ar_point_ids(*int64 out, int count)
+```
+
+The ids of the frame's feature points (ArFrame.points, in the same order) into out, at most
+count; how many the platform gave (0 on the web). A point keeps its id from one frame to the
+next. Call it in the frame's handler.
+
+### ar_depth_confidence
+
+```eskiu
+bool ar_depth_confidence(*uint8 out, int capacity, *int width, *int height)
+```
+
+How sure the sensor is of the frame's depth image (ARKit's LiDAR; false elsewhere): one byte
+a pixel, 0 low, 1 medium, 2 high, rows tight, into out when capacity bytes hold them, and its
+size. Call it in the frame's handler.
+
+### ar_session_reset
+
+```eskiu
+bool ar_session_reset(bool tracking, bool anchors)
+```
+
+Resets parts of the running session: its tracking (the world starts again where the camera
+is) and what it found or was given (planes and anchors). False where the platform cannot
+reset a session it keeps (Android, the web): stop it and start it again.
+
 ### ar_session_failure
 
 ```eskiu
