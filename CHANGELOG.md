@@ -5,6 +5,20 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: the face mesh was read from a wrong address on Android 11 and later.
+- Android: the front camera's picture has its own rotation, and `ArCameraImage.front` is set
+  (iOS too); `front_camera` changed while a session runs now changes the camera.
+- Android: `ar_set_torch` changes only the flash (it built the image targets again) and says when the
+  device refuses it.
+- Android: the session follows the activity when the system makes it again, and the cloud jobs
+  of a session end with it.
+- iOS: an app that used only this package did not link (`CoreMedia` was missing).
+- iOS: `ar_anchor_remove` removes Earth's and resolved cloud anchors.
+- Web: `ar_supported`, `ar_depth_supported` and `ar_session_failure` give the browser's answer
+  (they were always no), and after a failed start the next tap tries again.
+
 ## [0.2.7] - 2026-12-26
 
 ### Added

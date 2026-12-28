@@ -1032,6 +1032,15 @@ void ar_frame_fill(*ArFrame frame, int flags)
 Reads the lent frame's planes, anchors, points, light and depth into `frame`, as `flags`
 asked.
 
+### ar_address
+
+```eskiu
+int64 ar_address(*double at)
+```
+
+An address the native side put in a double's place: bit for bit on Android, whose heap
+addresses do not fit in one, else as a number.
+
 ### ar_face_read
 
 ```eskiu

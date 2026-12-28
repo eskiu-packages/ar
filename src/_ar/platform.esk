@@ -488,15 +488,25 @@ void ar_frame_fill(*ArFrame frame, int flags) {
     if ((flags & AR_FLAG_SEMANTICS) != 0 && ar_native_semantics(&sem[0]) != 0) { ar_semantics_read(&sem[0], &frame.semantics); }
 }
 
+// An address the native side put in a double's place: bit for bit on Android, whose heap
+// addresses do not fit in one, else as a number.
+int64 ar_address(*double at) {
+#ifdef __ANDROID__
+    return *(*int64)at;
+#else
+    return (int64)*at;
+#endif
+}
+
 // The face values the native side filled, checked; false for a face without a whole mesh
 // or with a pose that is not a number. Weights are clamped to 0..1.
 bool ar_face_read(*double info, *ArFace out) {
     *out = ArFace{id: (int64)info[0], vertex_count: (int)info[18], triangle_count: (int)info[21], index_bytes: (int)info[22],
                   blend_shape_count: (int)info[75], tracking: (int)info[159]};
     out.pose = ar_world_pose(&info[1]);
-    out.vertices = (*float)(int64)info[17];
-    out.uvs = (*float)(int64)info[19];
-    out.indices = (*uint8)(int64)info[20];
+    out.vertices = (*float)ar_address(&info[17]);
+    out.uvs = (*float)ar_address(&info[19]);
+    out.indices = (*uint8)ar_address(&info[20]);
     if (out.vertices == null || out.indices == null || out.vertex_count <= 0 || out.triangle_count <= 0
         || (out.index_bytes != 2 && out.index_bytes != 4) || !ar_mat4_finite(out.pose)) { return false; }
     if (out.blend_shape_count < 0 || out.blend_shape_count > 52) { out.blend_shape_count = 0; }

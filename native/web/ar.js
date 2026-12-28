@@ -104,7 +104,7 @@ mergeInto(LibraryManager.library, {
   ar_native_still_poll: function(info) { return 0; },
   ar_native_failure: function(message, capacity) {
     if (message && capacity > 0) HEAPU8[message] = 0;
-    return 0;
+    return window.eskiuAr ? window.eskiuAr.failure() : 0;
   },
   // Depth in meters as 32-bit floats (format 0), lined up with the view.
   ar_native_depth__deps: ['$arHeap', '$arPut64'],
@@ -148,7 +148,8 @@ mergeInto(LibraryManager.library, {
   ar_native_image_state: function(index) { return window.eskiuAr ? window.eskiuAr.imageState(index) : 2; },
   ar_native_depth_model: function(path) {},
   ar_native_depth_model_tuning: function(scale, fps) {},
-  ar_native_depth_supported: function() { return 0; },
+  // Not known until a session asked for it (WebXR says it only then).
+  ar_native_depth_supported: function() { return window.eskiuAr ? window.eskiuAr.depthSupported() : 0; },
   ar_native_cloud_host: function(anchor, ttl) { return 0; },
   ar_native_cloud_resolve: function(id) { return 0; },
   ar_native_earth_anchor: function(lat, lng, alt, q) { return 0; },
@@ -157,7 +158,7 @@ mergeInto(LibraryManager.library, {
   ar_native_earth: function(info) { return 0; },
   ar_native_semantics: function(info) { return 0; },
   ar_native_semantics_supported: function() { return 0; },
-  ar_native_supported: function() { return 0; },
+  ar_native_supported: function() { return window.eskiuAr ? window.eskiuAr.supported() : 2; },
   ar_native_vps_check: function(lat, lng) { return 0; },
   ar_native_objects: function(count) {},
   ar_native_object_add: function(index, path) { return 0; },

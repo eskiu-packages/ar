@@ -24,6 +24,7 @@ export function setup(ui) {
   const state = {
     wanted: false, flags: 0, wishWidth: 1280, wishHeight: 720,
     session: null, refSpace: null, viewerSpace: null, gl: null, glBinding: null, layer: null,
+    supported: 2, failure: 0, depth: -1,
     armed: null, starting: false, probe: null, posted: false,
     latest: null, lent: null,
     planeIds: new Map(), nextId: 1,
@@ -75,7 +76,20 @@ export function setup(ui) {
   const point = (m, p) => [0, 1, 2].map(r => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
   const direction = (m, d) => [0, 1, 2].map(r => m[r] * d[0] + m[4 + r] * d[1] + m[8 + r] * d[2]);
 
-  const status = text => emit('ar', text);
+  // The last start's failure as an ArFailure (ar_session_failure): 0 none, 1 no AR
+  // here, 2 the camera or AR refused, 8 anything else.
+  const status = text => {
+    if (text === 'unsupported') state.failure = 1;
+    else if (text === 'denied') state.failure = 2;
+    else if (text === 'failed') state.failure = 8;
+    else if (text === 'running' || text === 'tap') state.failure = 0;
+    emit('ar', text);
+  };
+
+  // Whether the browser has AR is a promise: asked for once here, so an app that wants to know
+  // before it shows a button gets the answer (2 until it arrives).
+  if (!xr || typeof XRWebGLLayer === 'undefined') state.supported = 0;
+  else xr.isSessionSupported('immersive-ar').then(ok => { state.supported = ok ? 1 : 0; }, () => { state.supported = 3; });
 
   // The session's features, as the flags ask.
   const sessionInit = () => {
@@ -116,7 +130,8 @@ export function setup(ui) {
       state.starting = false;
       if (!state.wanted) return;
       status(error && error.name === 'NotAllowedError' ? 'denied' : 'failed');
-      if (error && error.name === 'NotAllowedError') arm(false);
+      // the next tap tries again (a session refused, a device busy)
+      arm(false);
       return;
     }
     state.starting = false;
@@ -148,6 +163,7 @@ export function setup(ui) {
       return;
     }
     state.session = session;
+    if (state.flags & FLAG_DEPTH) state.depth = session.enabledFeatures?.includes('depth-sensing') ? 1 : 0;
     state.planeIds.clear();
     state.imageIds.clear();
     state.anchors = [];
@@ -523,6 +539,10 @@ export function setup(ui) {
         arm(true);
       }, () => status('unsupported'));
     },
+
+    supported: () => state.supported,
+    failure: () => state.failure,
+    depthSupported: () => state.supported === 0 ? 0 : state.depth,
 
     // The newest frame, lent until release (or null).
     acquire() {
