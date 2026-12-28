@@ -109,6 +109,7 @@ static int wanted;
 static int paused;
 static int install_requested;
 static int sensor_orientation = 90;
+static int front_orientation = 270;
 static volatile int display_rotation;
 static int display_width, display_height;
 static int64_t last_timestamp;
@@ -235,7 +236,11 @@ static int copyImage(Snapshot *s, ArImage *image) {
     info[1] = h;
     info[2] = 0;
     info[3] = 2;
-    info[4] = ((sensor_orientation - display_rotation * 90) % 360 + 360) % 360;
+    // the front camera looks the other way, so the display's turn adds to its sensor's
+    int front = (flags & FLAG_FRONT) != 0;
+    info[4] = front ? (front_orientation + display_rotation * 90) % 360 :
+        ((sensor_orientation - display_rotation * 90) % 360 + 360) % 360;
+    info[5] = front;
     info[6] = 0;
     info[7] = 1;
     info[9] = (int64_t)(intptr_t)s->pixels;
@@ -519,6 +524,13 @@ static void readSemantics(Snapshot *s) {
     p_ArImage_release(labels);
 }
 
+// An address in a double's place, bit for bit: Android tags heap addresses in their top byte,
+// and a number that large loses its last digits in a double.
+static void putAddress(double *at, const void *pointer) {
+    int64_t bits = (int64_t)(intptr_t)pointer;
+    memcpy(at, &bits, sizeof bits);
+}
+
 // The faces ARCore's Augmented Faces tracks (front camera): the center pose, the mesh
 // (copied into the snapshot: ARCore's arrays live only until the next update) and the
 // nose tip's and forehead regions' poses.
@@ -572,10 +584,10 @@ static void readFaces(Snapshot *s) {
         info[0] = (double)(k + 1);
         p_ArAugmentedFace_getCenterPose(session, face, pose);
         poseMatrix(pose, &info[1]);
-        info[17] = (double)(intptr_t)s->face_vertices[k];
+        putAddress(&info[17], s->face_vertices[k]);
         info[18] = vn;
-        info[19] = uvs && un == vn ? (double)(intptr_t)s->face_uvs[k] : 0;
-        info[20] = (double)(intptr_t)s->face_indices[k];
+        putAddress(&info[19], uvs && un == vn ? s->face_uvs[k] : NULL);
+        putAddress(&info[20], s->face_indices[k]);
         info[21] = tn;
         info[22] = 2;
         p_ArAugmentedFace_getRegionPose(session, face, AR_AUGMENTED_FACE_REGION_NOSE_TIP_, pose);

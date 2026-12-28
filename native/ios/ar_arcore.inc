@@ -111,6 +111,17 @@ static void finishJob(double job, BOOL ok, NSInteger code, GARAnchor *anchor, NS
 
 static simd_quatf quatOf(float *q) { return simd_quaternion(q[0], q[1], q[2], q[3]); }
 
+// Removes an anchor ARCore made (resolved, on Earth).
+static void garAnchorRemove(NSNumber *key) {
+    @synchronized(garIds) {
+        GARAnchor *anchor = garById[key];
+        if (!anchor) return;
+        [garById removeObjectForKey:key];
+        [garIds removeObjectForKey:anchor.identifier];
+        [gar removeAnchor:anchor];
+    }
+}
+
 static int garAnchorCount(void) {
     if (!garLent) return 0;
     int n = 0;
@@ -138,6 +149,7 @@ static void garAnchor(int index, double *info) {
 #else
 static int garAnchorCount(void) { return 0; }
 static void garAnchor(int index, double *info) {}
+static void garAnchorRemove(NSNumber *key) {}
 #endif
 
 double ar_native_cloud_host(double anchor, int ttl_days) {

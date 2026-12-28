@@ -325,7 +325,10 @@ double ar_native_anchor_add(float *pose, double plane) {
 void ar_native_anchor_remove(double id) {
     NSNumber *key = @((int64_t)id);
     ARAnchor *anchor = anchorsById[key];
-    if (!anchor) return;
+    if (!anchor) {
+        garAnchorRemove(key);
+        return;
+    }
     [anchorsById removeObjectForKey:key];
     [anchorIds removeObjectForKey:anchor.identifier];
     [session removeAnchor:anchor];

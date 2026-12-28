@@ -29,6 +29,7 @@ static ArStatus (*p_ArFrame_acquireImageMetadata)(const ArSession *, const ArFra
 static ArStatus (*p_ArImageMetadata_getConstEntry)(const ArSession *, const ArImageMetadata *, uint32_t, ArImageMetadataConstEntry *);
 static void (*p_ArImageMetadata_release)(ArImageMetadata *);
 static void (*p_ArConfig_setFlashMode)(const ArSession *, ArConfig *, int32_t);
+static void (*p_ArSession_getConfig)(ArSession *, ArConfig *);
 static int camera_api = -1;
 static int torch_on;
 
@@ -45,6 +46,7 @@ static void loadCameraApi(void) {
     p_ArImageMetadata_getConstEntry = dlsym(lib, "ArImageMetadata_getConstEntry");
     p_ArImageMetadata_release = dlsym(lib, "ArImageMetadata_release");
     p_ArConfig_setFlashMode = dlsym(lib, "ArConfig_setFlashMode");
+    p_ArSession_getConfig = dlsym(lib, "ArSession_getConfig");
     camera_api = 1;
 }
 
@@ -80,16 +82,27 @@ int ar_native_camera(double *info) {
     return s && (s->exposure > 0 || s->iso > 0);
 }
 
-// Turns the torch on or off; 1 when ARCore has a torch mode (the device may still have no
-// torch), 0 when it has none.
+// Turns the torch on or off; 1 when ARCore took it (or will, when the session starts), 0 when
+// it has no torch mode or refused it (the device has no torch).
 int ar_native_torch(int on) {
     loadCameraApi();
     torch_on = on != 0;
-    if (!p_ArConfig_setFlashMode) return 0;
+    if (!p_ArConfig_setFlashMode || !p_ArSession_getConfig) return 0;
     pthread_mutex_lock(&session_lock);
-    if (session) configure();
+    int ok = 1;
+    if (session) {
+        // only the flash changes: making the configuration again would build the image targets'
+        // database, tens of milliseconds an image
+        ArConfig *config = NULL;
+        p_ArConfig_create(session, &config);
+        p_ArSession_getConfig(session, config);
+        applyTorch(config);
+        ok = p_ArSession_configure(session, config) == AR_SUCCESS_;
+        p_ArConfig_destroy(config);
+    }
     pthread_mutex_unlock(&session_lock);
-    return 1;
+    if (!ok) torch_on = 0;
+    return ok;
 }
 
 // ARCore gives no control over the exposure: 0.

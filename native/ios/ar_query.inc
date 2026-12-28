@@ -135,6 +135,7 @@ int ar_native_plane(int index, double *info, float *polygon, int max_points) {
 
 static int garAnchorCount(void);
 static void garAnchor(int index, double *info);
+static void garAnchorRemove(NSNumber *key);
 
 int ar_native_anchor_count(void) { return (int)lentAnchors.count + garAnchorCount(); }
 

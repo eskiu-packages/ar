@@ -267,6 +267,8 @@ static void begin(JNIEnv *env, jobject activity) {
     status("running");
 }
 
+static void forgetJobs(void);
+
 static void end(void) {
     stopThread();
     pthread_mutex_lock(&session_lock);
@@ -274,6 +276,7 @@ static void end(void) {
     if (session) {
         forgetAnchors();
         forgetPlanes();
+        forgetJobs();
         p_ArFrame_destroy(frame);
         p_ArSession_destroy(session);
         session = NULL;
@@ -287,9 +290,10 @@ static void end(void) {
     last_timestamp = 0;
 }
 
-JNIEXPORT void JNICALL Java_org_eskiu_ar_EskiuAr_nativeStart(JNIEnv *env, jclass type, jobject activity, jint sensor) {
+JNIEXPORT void JNICALL Java_org_eskiu_ar_EskiuAr_nativeStart(JNIEnv *env, jclass type, jobject activity, jint sensor, jint front) {
     (void)type;
     sensor_orientation = sensor;
+    front_orientation = front;
     if (wanted) begin(env, activity);
 }
 
@@ -338,7 +342,8 @@ void ar_native_session(int on, int new_flags, int width, int height) {
         return;
     }
     wanted = 1;
-    int restart = session && (width != wish_width || height != wish_height);
+    // the size and the side of the camera are chosen when the session is made
+    int restart = session && (width != wish_width || height != wish_height || ((new_flags ^ flags) & FLAG_FRONT));
     flags = new_flags;
     wish_width = width;
     wish_height = height;

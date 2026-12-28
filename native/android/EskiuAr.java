@@ -16,15 +16,19 @@ import android.hardware.camera2.CameraManager;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.view.View;
+import java.lang.ref.WeakReference;
 import org.eskiu.ui.UiActivity;
 
 public final class EskiuAr {
-    static native void nativeStart(Activity activity, int sensorOrientation);
+    static native void nativeStart(Activity activity, int backOrientation, int frontOrientation);
     static native void nativePause();
     static native void nativeResume(Activity activity);
     static native void nativeDisplay(int rotation, int width, int height);
 
     private static boolean watching;
+    // The activity whose pause and resume the session follows: the newest one that started it
+    // (the system makes the activity again after some configuration changes).
+    private static WeakReference<Activity> watched = new WeakReference<>(null);
     private static int lastRotation = -1;
 
     public static void setup() {}
@@ -37,7 +41,8 @@ public final class EskiuAr {
         UiActivity.requestPermissions(new String[] {Manifest.permission.CAMERA}, granted -> {
             if (!granted) { UiActivity.emit("ar", "denied"); return; }
             display(activity);
-            nativeStart(activity, sensorOrientation(activity));
+            nativeStart(activity, sensorOrientation(activity, CameraCharacteristics.LENS_FACING_BACK, 90),
+                sensorOrientation(activity, CameraCharacteristics.LENS_FACING_FRONT, 270));
         });
     }
 
@@ -68,21 +73,22 @@ public final class EskiuAr {
         return out;
     }
 
-    // The back camera's sensor orientation: how far its picture turns clockwise to be upright
-    // with the device in its natural orientation (90 on almost every phone).
-    static int sensorOrientation(Context context) {
+    // The sensor orientation of the camera facing `side`: how far its picture turns clockwise
+    // to be upright with the device in its natural orientation (on almost every phone 90 for
+    // the back one and 270 for the front one, `usual`).
+    static int sensorOrientation(Context context, int side, int usual) {
         try {
             CameraManager manager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
             for (String id : manager.getCameraIdList()) {
                 CameraCharacteristics c = manager.getCameraCharacteristics(id);
                 Integer facing = c.get(CameraCharacteristics.LENS_FACING);
                 Integer orientation = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
-                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK && orientation != null) return orientation;
+                if (facing != null && facing == side && orientation != null) return orientation;
             }
         } catch (Exception error) {
             // Fall through to the usual value.
         }
-        return 90;
+        return usual;
     }
 
     // The display's rotation (Surface.ROTATION_*) and size, for ARCore's display geometry and
@@ -97,16 +103,20 @@ public final class EskiuAr {
 
     // Follows the activity's lifecycle, and the display's rotation through layout changes.
     static void watch(Activity activity) {
-        if (watching) return;
-        watching = true;
+        if (watched.get() == activity) return;
+        watched = new WeakReference<>(activity);
         View root = activity.getWindow().getDecorView();
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int rotation = activity.getWindowManager().getDefaultDisplay().getRotation();
-            if (rotation != lastRotation || r - l != or - ol || b - t != ob - ot) display(activity);
+            Activity now = watched.get();
+            if (now == null || now.getWindow().getDecorView() != v) return;
+            int rotation = now.getWindowManager().getDefaultDisplay().getRotation();
+            if (rotation != lastRotation || r - l != or - ol || b - t != ob - ot) display(now);
         });
+        if (watching) return;
+        watching = true;
         activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
-            @Override public void onActivityResumed(Activity a) { if (a == activity) { display(a); nativeResume(a); } }
-            @Override public void onActivityPaused(Activity a) { if (a == activity) nativePause(); }
+            @Override public void onActivityResumed(Activity a) { if (a == watched.get()) { display(a); nativeResume(a); } }
+            @Override public void onActivityPaused(Activity a) { if (a == watched.get()) nativePause(); }
             @Override public void onActivityCreated(Activity a, Bundle state) {}
             @Override public void onActivityStarted(Activity a) {}
             @Override public void onActivityStopped(Activity a) {}

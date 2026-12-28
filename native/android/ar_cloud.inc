@@ -31,6 +31,13 @@ static double addJob(int kind, ArFuture *future) {
     return (double)jobs[job_count++].id;
 }
 
+// Drops the jobs of a session that ends: they belong to it, and nobody can ask for them again
+// (ar_native_job answers that there is no such job).
+static void forgetJobs(void) {
+    for (int i = 0; i < job_count; i++) p_ArFuture_release(jobs[i].future);
+    job_count = 0;
+}
+
 // Hosts the anchor with that id for ttl_days; a job id, 0 when it cannot start.
 double ar_native_cloud_host(double anchor_id, int ttl_days) {
     pthread_mutex_lock(&session_lock);

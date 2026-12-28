@@ -442,6 +442,7 @@ int ar_native_frame_acquire(int64_t *image, double *camera) {
     image[2] = 0;
     image[3] = 2;
     image[4] = imageRotation();
+    image[5] = (sessionFlags & 32768) != 0;
     CFTypeRef matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, NULL);
     image[6] = matrix && CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2) ? 1 : 0;
     if (matrix) CFRelease(matrix);
