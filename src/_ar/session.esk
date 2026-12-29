@@ -294,6 +294,22 @@ void ar_depth_read(*int64 info, *ArDepth out) {
     if (row < width * texel || size < (height - 1) * row + width * texel) { return; }
     *out = ArDepth{width: (int)width, height: (int)height, format: (int)format, row_stride: (int)row, data: data, size: size,
                    estimated: info[6] != 0};
+    *double own = (*double)&info[7];
+    if (own[0] > 0.0 && own[0] < 1e6 && own[1] > 0.0 && own[1] < 1e6 && own[2] > -1e6 && own[2] < 1e6 && own[3] > -1e6 && own[3] < 1e6) {
+        out.intrinsics = ArIntrinsics{(float)own[0], (float)own[1], (float)own[2], (float)own[3], (int)width, (int)height};
+    }
+}
+
+// The intrinsics of the frame's depth image, in depth pixels: its own, or the picture's scaled
+// to it. Zeros when there is no depth.
+ArIntrinsics ArFrame_depth_intrinsics(*ArFrame self) {
+    *ArDepth d = &self.depth;
+    if (d.data == null || d.intrinsics.fx > 0.0) { return d.intrinsics; }
+    *ArIntrinsics k = &self.intrinsics;
+    if (k.width <= 0 || k.height <= 0) { return ArIntrinsics{}; }
+    float sx = (float)d.width / (float)k.width;
+    float sy = (float)d.height / (float)k.height;
+    return ArIntrinsics{k.fx * sx, k.fy * sy, k.cx * sx, k.cy * sy, d.width, d.height};
 }
 
 // The depth at pixel (x, y) of the depth image in meters; 0 outside it or where unknown.
@@ -311,8 +327,9 @@ float ArDepth_meters(*ArDepth self, int x, int y) {
 // it), and false where the depth is unknown.
 bool _ar_depth_point(*ArFrame self, double u, double v, *ArVec3 out) {
     *ArIntrinsics k = &self.intrinsics;
-    int dx = (int)(u * (double)self.depth.width / (double)k.width);
-    int dy = (int)(v * (double)self.depth.height / (double)k.height);
+    ArIntrinsics own = ArFrame_depth_intrinsics(self);
+    int dx = (int)floor((u - (double)k.cx) / (double)k.fx * (double)own.fx + (double)own.cx);
+    int dy = (int)floor((v - (double)k.cy) / (double)k.fy * (double)own.fy + (double)own.cy);
     float d = self.depth.meters(dx, dy);
     if (!(d > 0.0)) { return false; }
     ArVec3 c = ArVec3{(float)((u - (double)k.cx) / (double)k.fx * (double)d), (float)(-(v - (double)k.cy) / (double)k.fy * (double)d), -d};

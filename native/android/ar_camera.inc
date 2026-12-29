@@ -29,7 +29,6 @@ static ArStatus (*p_ArFrame_acquireImageMetadata)(const ArSession *, const ArFra
 static ArStatus (*p_ArImageMetadata_getConstEntry)(const ArSession *, const ArImageMetadata *, uint32_t, ArImageMetadataConstEntry *);
 static void (*p_ArImageMetadata_release)(ArImageMetadata *);
 static void (*p_ArConfig_setFlashMode)(const ArSession *, ArConfig *, int32_t);
-static void (*p_ArSession_getConfig)(ArSession *, ArConfig *);
 static int camera_api = -1;
 static int torch_on;
 

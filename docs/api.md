@@ -278,6 +278,7 @@ struct ArPlane {
     int polygon_count;
     int64 subsumed_by;
     int classification;
+    ArMat4 anchor;
 }
 ```
 
@@ -286,7 +287,9 @@ it is tracked, its center pose (y along the plane's normal), its size along the 
 and z, its outline (`polygon_count` points in the pose's x-z plane, borrowed for the
 handler's call), the id of the plane that took it over (0 while it stands alone), and
 what it is (an ArPlaneClass: floor, table, wall...; ARKit classifies, ARCore does not, and
-WebXR does where the browser labels planes).
+WebXR does where the browser labels planes). The center moves as the plane grows, by a meter
+and more; `anchor` is a pose on the plane that stays with the real surface, following only its
+height and tilt, for what is placed on it.
 
 ### ArPlaneClass
 
@@ -422,13 +425,24 @@ The share of the picture with that label (0 to 1), as ARCore's label fraction.
 ### ArDepth
 
 ```eskiu
-struct ArDepth { int width; int height; int format; int row_stride; *uint8 data; int64 size; bool estimated; }
+struct ArDepth {
+    int width;
+    int height;
+    int format;
+    int row_stride;
+    *uint8 data;
+    int64 size;
+    bool estimated;
+    ArIntrinsics intrinsics;
+}
 ```
 
 A depth image, aligned with the camera picture (as the sensor gives it, often smaller):
 size, format (ArDepthFormat), the bytes from one row to the next, and `data`, borrowed for
 the handler's call (null when there is no depth); `estimated` when a depth model made it
-from the picture (ArOptions.depth_model) instead of a sensor measuring it.
+from the picture (ArOptions.depth_model) instead of a sensor measuring it. `intrinsics` are
+its own, in its pixels, where it covers another part of the view than the picture (ARCore;
+zeros elsewhere): ArFrame_depth_intrinsics gives them either way.
 
 ### ArHit
 
@@ -869,11 +883,11 @@ cx, cy, and the intrinsics' image width and height.
 ### AR_PLANE_INFO
 
 ```eskiu
-const int AR_PLANE_INFO = 23;
+const int AR_PLANE_INFO = 40;
 ```
 
 A plane: id, alignment, tracking, the center pose's 16 values, extent x and z, subsumed
-by.
+by, classification, whether it has an anchor and the anchor pose's 16 values.
 
 ### AR_ANCHOR_INFO
 
@@ -904,10 +918,12 @@ A hit: distance, kind, plane id, the pose's 16 values.
 ### AR_DEPTH_INFO
 
 ```eskiu
-const int AR_DEPTH_INFO = 7;
+const int AR_DEPTH_INFO = 11;
 ```
 
-Depth: width, height, format, row_stride, data pointer, size, estimated.
+Depth: width, height, format, row_stride, data pointer, size, estimated, then its focal
+lengths and principal point in depth pixels (the bits of four doubles, 0 when it lines up with
+the picture).
 
 ### AR_TRACKED_IMAGE_INFO
 
@@ -1293,6 +1309,15 @@ void ar_depth_read(*int64 info, *ArDepth out)
 The depth values the native side filled, checked, as an ArDepth; left empty when they do
 not describe a depth image.
 
+### ArFrame_depth_intrinsics
+
+```eskiu
+ArIntrinsics ArFrame_depth_intrinsics(*ArFrame self)
+```
+
+The intrinsics of the frame's depth image, in depth pixels: its own, or the picture's scaled
+to it. Zeros when there is no depth.
+
 ### ArDepth_meters
 
 ```eskiu
@@ -1514,9 +1539,20 @@ next. Call it in the frame's handler.
 bool ar_depth_confidence(*uint8 out, int capacity, *int width, *int height)
 ```
 
-How sure the sensor is of the frame's depth image (ARKit's LiDAR; false elsewhere): one byte
-a pixel, 0 low, 1 medium, 2 high, rows tight, into out when capacity bytes hold them, and its
-size. Call it in the frame's handler.
+How sure the sensor is of the frame's depth image (ARKit's LiDAR; false elsewhere, see
+ar_depth_weights): one byte a pixel, 0 low, 1 medium, 2 high, rows tight, into out when
+capacity bytes hold them, and its size. Call it in the frame's handler.
+
+### ar_depth_weights
+
+```eskiu
+bool ar_depth_weights(*float out, int capacity, *int width, *int height)
+```
+
+How sure the platform is of the frame's depth image, 0 to 1, rows tight, into out when
+capacity values hold them, and its size, which can differ from the depth's: ARKit's LiDAR, and
+ARCore's confidence in the raw depth its image is smoothed from. False where there is none.
+Call it in the frame's handler.
 
 ### ar_session_reset
 

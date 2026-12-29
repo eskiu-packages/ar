@@ -178,7 +178,9 @@ struct ArCameraImage {
 // and z, its outline (`polygon_count` points in the pose's x-z plane, borrowed for the
 // handler's call), the id of the plane that took it over (0 while it stands alone), and
 // what it is (an ArPlaneClass: floor, table, wall...; ARKit classifies, ARCore does not, and
-// WebXR does where the browser labels planes).
+// WebXR does where the browser labels planes). The center moves as the plane grows, by a meter
+// and more; `anchor` is a pose on the plane that stays with the real surface, following only its
+// height and tilt, for what is placed on it.
 struct ArPlane {
     int64 id;
     int alignment;
@@ -190,6 +192,7 @@ struct ArPlane {
     int polygon_count;
     int64 subsumed_by;
     int classification;
+    ArMat4 anchor;
 }
 
 // What a plane is (ArPlane.classification), ARKit's ARPlaneClassification: not known, a wall,
@@ -285,8 +288,19 @@ float ArSemantics_fraction(*ArSemantics self, int label) {
 // A depth image, aligned with the camera picture (as the sensor gives it, often smaller):
 // size, format (ArDepthFormat), the bytes from one row to the next, and `data`, borrowed for
 // the handler's call (null when there is no depth); `estimated` when a depth model made it
-// from the picture (ArOptions.depth_model) instead of a sensor measuring it.
-struct ArDepth { int width; int height; int format; int row_stride; *uint8 data; int64 size; bool estimated; }
+// from the picture (ArOptions.depth_model) instead of a sensor measuring it. `intrinsics` are
+// its own, in its pixels, where it covers another part of the view than the picture (ARCore;
+// zeros elsewhere): ArFrame_depth_intrinsics gives them either way.
+struct ArDepth {
+    int width;
+    int height;
+    int format;
+    int row_stride;
+    *uint8 data;
+    int64 size;
+    bool estimated;
+    ArIntrinsics intrinsics;
+}
 
 // One hit-test result: the distance from the camera, the kind (AR_HIT_PLANE or
 // AR_HIT_ESTIMATE), the plane hit (0 for an estimate) and the pose of the hit (y along the

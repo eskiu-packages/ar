@@ -157,11 +157,14 @@ enum {
     X(ArStatus, ArFrame_acquirePointCloud, (const ArSession *session, const ArFrame *frame, ArPointCloud **out_point_cloud)) \
     X(void, ArFrame_getLightEstimate, (const ArSession *session, const ArFrame *frame, ArLightEstimate *out_light_estimate)) \
     X(ArStatus, ArFrame_acquireDepthImage16Bits, (const ArSession *session, const ArFrame *frame, ArImage **out_depth_image)) \
+    X(ArStatus, ArFrame_acquireRawDepthConfidenceImage, (const ArSession *session, const ArFrame *frame, ArImage **out_confidence_image)) \
+    X(void, ArImage_getTimestamp, (const ArSession *session, const ArImage *image, int64_t *out_timestamp_ns)) \
     X(void, ArFrame_hitTestRay, (const ArSession *session, const ArFrame *frame, const float *ray_origin_3, const float *ray_direction_3, ArHitResultList *hit_result_list)) \
     X(void, ArCamera_getPose, (const ArSession *session, const ArCamera *camera, ArPose *out_pose)) \
     X(void, ArCamera_getTrackingState, (const ArSession *session, const ArCamera *camera, ArTrackingState *out_tracking_state)) \
     X(void, ArCamera_getTrackingFailureReason, (const ArSession *session, const ArCamera *camera, ArTrackingFailureReason *out_tracking_failure_reason)) \
     X(void, ArCamera_getImageIntrinsics, (const ArSession *session, const ArCamera *camera, ArCameraIntrinsics *out_camera_intrinsics)) \
+    X(void, ArCamera_getTextureIntrinsics, (const ArSession *session, const ArCamera *camera, ArCameraIntrinsics *out_camera_intrinsics)) \
     X(void, ArCamera_release, (ArCamera *camera)) \
     X(void, ArCameraIntrinsics_create, (const ArSession *session, ArCameraIntrinsics **out_camera_intrinsics)) \
     X(void, ArCameraIntrinsics_destroy, (ArCameraIntrinsics *camera_intrinsics)) \

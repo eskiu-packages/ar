@@ -107,7 +107,7 @@ static int64_t planeId(NSUUID *identifier) {
 int ar_native_plane(int index, double *info, float *polygon, int max_points) {
     if (index < 0 || index >= (int)lentPlanes.count) return -1;
     ARPlaneAnchor *plane = lentPlanes[index];
-    for (int i = 0; i < 23; i++) info[i] = 0;
+    for (int i = 0; i < 40; i++) info[i] = 0;
     info[0] = (double)planeId(plane.identifier);
     int alignment = plane.alignment == ARPlaneAnchorAlignmentVertical ? 2 : 0;
     if (alignment == 0 && ARPlaneAnchor.classificationSupported && plane.classification == ARPlaneClassificationCeiling) alignment = 1;
@@ -117,6 +117,8 @@ int ar_native_plane(int index, double *info, float *polygon, int max_points) {
     simd_float4x4 pose = plane.transform;
     pose.columns[3] = simd_mul(plane.transform, simd_make_float4(center, 1));
     putMatrix(&info[3], pose);
+    info[23] = 1;
+    putMatrix(&info[24], plane.transform);
     info[19] = plane.extent.x;
     info[20] = plane.extent.z;
     // ARPlaneClassification's values are ArPlaneClass's

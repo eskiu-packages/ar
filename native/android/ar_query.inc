@@ -72,8 +72,7 @@ int ar_native_plane_count(void) {
 int ar_native_plane(int index, double *info, float *polygon, int max_points) {
     Snapshot *s = lentSnapshot();
     if (!s || index < 0 || index >= s->plane_count) return -1;
-    memcpy(info, s->planes[index], sizeof(double) * 22);
-    info[22] = 0;    // ARCore does not classify planes
+    memcpy(info, s->planes[index], sizeof(s->planes[index]));    // 22 stays 0: ARCore does not classify planes
     int n = s->polygon_counts[index];
     if (n > max_points) n = max_points;
     memcpy(polygon, s->polygons[index], sizeof(float) * 2 * (size_t)n);
@@ -99,10 +98,16 @@ int ar_native_point_ids(double *out, int max_points) {
     return n;
 }
 
-// The depth image ARCore gives (smoothed) has no confidence of its own.
+// How sure ARCore is of its depth, 0 to 255 (the answer is 2, against 1 for ARKit's 0 to 2):
+// the raw estimate's confidence, as the smoothed image has none of its own.
 int ar_native_depth_confidence(uint8_t *out, int capacity, int *size) {
-    size[0] = size[1] = 0;
-    return 0;
+    Snapshot *s = lentSnapshot();
+    size[0] = s && s->has_depth ? s->depth_sure_width : 0;
+    size[1] = s && s->has_depth ? s->depth_sure_height : 0;
+    int n = size[0] * size[1];
+    if (n == 0 || !out || capacity < n) return 0;
+    memcpy(out, s->depth_sure, (size_t)n);
+    return 2;
 }
 
 // ARCore resets nothing of a session it keeps.
@@ -132,6 +137,7 @@ int ar_native_depth(int64_t *info) {
     info[3] = s->depth_width * 2;
     info[4] = (int64_t)(intptr_t)s->depth;
     info[5] = (int64_t)s->depth_width * s->depth_height * 2;
+    memcpy(&info[7], s->depth_camera, sizeof(s->depth_camera));
     return 1;
 }
 

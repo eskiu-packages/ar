@@ -64,7 +64,7 @@ typedef struct {
     uint8_t *pixels;
     size_t pixels_cap;
     int plane_count;
-    double planes[MAX_PLANES][22];
+    double planes[MAX_PLANES][40];
     float polygons[MAX_PLANES][MAX_POLYGON * 2];
     int polygon_counts[MAX_PLANES];
     int anchor_count;
@@ -78,6 +78,10 @@ typedef struct {
     uint16_t *depth;
     size_t depth_cap;
     int depth_width, depth_height, has_depth;
+    double depth_camera[4];
+    uint8_t *depth_sure;
+    size_t depth_sure_cap;
+    int depth_sure_width, depth_sure_height;
     int image_count;
     double images[MAX_IMAGES][22];
     int has_earth;
@@ -117,9 +121,9 @@ static int64_t last_timestamp;
 static pthread_t thread;
 static volatile int thread_running;
 
-// Planes known so far, by the ArPlane pointer ARCore returns (one reference held each), and
-// the app's anchors by id.
-typedef struct { ArPlane *plane; int64_t id; } KnownPlane;
+// Planes known so far, by the ArPlane pointer ARCore returns (one reference held each), each
+// with the pose content on it keeps (placed once it has one), and the app's anchors by id.
+typedef struct { ArPlane *plane; int64_t id; int placed; float anchor[16]; } KnownPlane;
 static KnownPlane known_planes[256];
 static int known_count;
 typedef struct { ArAnchor *anchor; int64_t id; } KnownAnchor;
@@ -143,8 +147,7 @@ static int64_t planeId(ArPlane *plane, int keep) {
     for (int i = 0; i < known_count; i++)
         if (known_planes[i].plane == plane) return known_planes[i].id;
     if (!keep || known_count == 256) return 0;
-    known_planes[known_count].plane = plane;
-    known_planes[known_count].id = next_id++;
+    known_planes[known_count] = (KnownPlane){plane, next_id++, 0, {0}};
     return known_planes[known_count++].id;
 }
 
@@ -286,6 +289,39 @@ static void readCamera(Snapshot *s) {
     p_ArCamera_release(camera);
 }
 
+// A plane's anchor: where its center was at first, then moved only onto the surface as ARCore
+// corrects its height and tilt. The center itself slides and turns by a meter and more as the
+// plane grows, and what stands on the plane must not go along.
+static void anchorPlane(int64_t id, const double *center, int tracking, double *out) {
+    KnownPlane *k = NULL;
+    for (int i = 0; i < known_count; i++) if (known_planes[i].id == id) k = &known_planes[i];
+    if (!k) return;
+    float *a = k->anchor;
+    if (!k->placed) {
+        for (int i = 0; i < 16; i++) a[i] = (float)center[i];
+        k->placed = 1;
+    } else if (tracking) {
+        float n[3] = {(float)center[4], (float)center[5], (float)center[6]};
+        float along = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+        float x[3] = {a[0] - n[0] * along, a[1] - n[1] * along, a[2] - n[2] * along};
+        float l = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+        if (l > 1e-3f) {
+            for (int i = 0; i < 3; i++) x[i] /= l;
+            float up = (a[12] - (float)center[12]) * n[0] + (a[13] - (float)center[13]) * n[1] + (a[14] - (float)center[14]) * n[2];
+            for (int i = 0; i < 3; i++) {
+                a[i] = x[i];
+                a[4 + i] = n[i];
+                a[12 + i] -= n[i] * up;
+            }
+            a[8] = x[1] * n[2] - x[2] * n[1];
+            a[9] = x[2] * n[0] - x[0] * n[2];
+            a[10] = x[0] * n[1] - x[1] * n[0];
+        }
+    }
+    out[0] = 1;
+    for (int i = 0; i < 16; i++) out[1 + i] = a[i];
+}
+
 // Every plane ARCore tracks, with an id that stays while it does; stopped ones are
 // forgotten.
 static void readPlanes(Snapshot *s) {
@@ -310,7 +346,7 @@ static void readPlanes(Snapshot *s) {
         else { p_ArTrackable_release(item); continue; }
         if (state == AR_TRACKING_STATE_STOPPED_ || s->plane_count == MAX_PLANES) continue;
         double *info = s->planes[s->plane_count];
-        memset(info, 0, sizeof(double) * 22);
+        memset(info, 0, sizeof(s->planes[0]));
         info[0] = (double)id;
         ArPlaneType type = 0;
         p_ArPlane_getType(session, plane, &type);
@@ -318,6 +354,7 @@ static void readPlanes(Snapshot *s) {
         info[2] = trackingOf(state);
         p_ArPlane_getCenterPose(session, plane, pose);
         poseMatrix(pose, &info[3]);
+        anchorPlane(id, &info[3], state == AR_TRACKING_STATE_TRACKING_, &info[23]);
         float ex = 0, ez = 0;
         p_ArPlane_getExtentX(session, plane, &ex);
         p_ArPlane_getExtentZ(session, plane, &ez);
@@ -460,29 +497,6 @@ static void readLight(Snapshot *s) {
     p_ArLightEstimate_destroy(light);
 }
 
-static void readDepth(Snapshot *s) {
-    s->has_depth = 0;
-    ArImage *image = NULL;
-    if (p_ArFrame_acquireDepthImage16Bits(session, frame, &image) != AR_SUCCESS_ || !image) return;
-    int32_t w = 0, h = 0, row = 0, length = 0;
-    const uint8_t *data = NULL;
-    p_ArImage_getWidth(session, image, &w);
-    p_ArImage_getHeight(session, image, &h);
-    p_ArImage_getPlaneRowStride(session, image, 0, &row);
-    p_ArImage_getPlaneData(session, image, 0, &data, &length);
-    size_t need = (size_t)w * h * 2;
-    if (w > 0 && h > 0 && data && row >= w * 2 && (int64_t)(h - 1) * row + w * 2 <= length) {
-        s->depth = grow(s->depth, &s->depth_cap, need);
-        if (s->depth_cap >= need) {
-            for (int y = 0; y < h; y++) memcpy((uint8_t *)s->depth + (size_t)y * w * 2, data + (size_t)y * row, (size_t)w * 2);
-            s->depth_width = w;
-            s->depth_height = h;
-            s->has_depth = 1;
-        }
-    }
-    p_ArImage_release(image);
-}
-
 // One 8-bit plane of an ARCore image, tight, into dst at `offset` (w x h); 0 when it is not
 // one.
 static int copyPlane8(ArImage *image, uint8_t *dst, int w, int h) {
@@ -496,6 +510,11 @@ static int copyPlane8(ArImage *image, uint8_t *dst, int w, int h) {
     for (int y = 0; y < h; y++) memcpy(dst + (size_t)y * w, data + (size_t)y * row, (size_t)w);
     return 1;
 }
+
+// Newer than the ARCore this starts from: used only where it is there (loadCameraApi).
+static void (*p_ArSession_getConfig)(ArSession *, ArConfig *);
+
+#include "ar_depth.inc"
 
 // Scene semantics: the label of each pixel (sky, building, tree, road...) and its confidence,
 // one after the other in s->semantics.

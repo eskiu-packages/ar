@@ -9,6 +9,7 @@ static int step(void) {
     pthread_mutex_unlock(&snap_lock);
     Snapshot *s = &snapshots[fill];
     pthread_mutex_lock(&session_lock);
+    if (session && !paused) restartDepth();
     if (!session || paused || p_ArSession_update(session, frame) != AR_SUCCESS_) {
         pthread_mutex_unlock(&session_lock);
         return 0;
@@ -39,8 +40,10 @@ static int step(void) {
         else s->point_count = 0;
         if (flags & (FLAG_LIGHT | FLAG_LIGHT_HDR)) readLight(s);
         else s->has_light = 0;
-        if (flags & FLAG_DEPTH) readDepth(s);
-        else s->has_depth = 0;
+        if (flags & FLAG_DEPTH) {
+            readDepth(s);
+            checkDepth(s);
+        } else s->has_depth = 0;
         if (flags & FLAG_SEMANTICS) readSemantics(s);
         else s->has_semantics = 0;
         if (flags & FLAG_IMAGES) readImages(s);
@@ -198,6 +201,8 @@ static int configure(void) {
     int32_t depth = 0;
     if (flags & FLAG_DEPTH) p_ArSession_isDepthModeSupported(session, AR_DEPTH_MODE_AUTOMATIC_, &depth);
     p_ArConfig_setDepthMode(session, config, depth ? AR_DEPTH_MODE_AUTOMATIC_ : 0);
+    memset(&stall, 0, sizeof(stall));
+    depth_wanted = depth && !front;
     p_ArConfig_setCloudAnchorMode(session, config, (flags & FLAG_CLOUD) && !front ? AR_CLOUD_ANCHOR_MODE_ENABLED_ : 0);
     int32_t geo = 0;
     if (flags & FLAG_GEO) {

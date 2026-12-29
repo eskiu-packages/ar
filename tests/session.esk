@@ -92,6 +92,13 @@ int ar_native_plane(int index, *double info, *float polygon, int max_points) {
     info[16] = index == 0 ? -1.2 : 0.0;
     info[19] = 2.0;
     info[20] = 1.0;
+    // the floor's center moved 0.5 m from its anchor
+    if (index == 0) {
+        info[23] = 1.0;
+        info[24] = 1.0; info[29] = 1.0; info[34] = 1.0; info[39] = 1.0;
+        info[36] = -0.5;
+        info[37] = -1.2;
+    }
     int n = index == 0 ? 4 : 3;
     for (p in 0..n) {
         polygon[p * 2] = (float)(p + index * 10);
@@ -137,7 +144,16 @@ int ar_native_point_ids(*double out, int max_points) {
     for (i in 0..max_points) out[i] = 100.0 + (double)i;
     return max_points;
 }
-int ar_native_depth_confidence(*uint8 out, int capacity, *int size) { return 0; }
+int confidence_kind = 0;
+int ar_native_depth_confidence(*uint8 out, int capacity, *int size) {
+    size[0] = 2;
+    size[1] = 1;
+    if (capacity >= 2) {
+        out[0] = confidence_kind == 2 ? 255 : 2;
+        out[1] = confidence_kind == 2 ? 51 : 1;
+    }
+    return confidence_kind;
+}
 int ar_native_reset(int tracking, int anchors) { return 0; }
 
 int ar_native_max_exposure(double seconds) {
@@ -469,6 +485,9 @@ int seen;
 int seen_status = -1;
 ArFrame copy;
 int seen_planes;
+ArVec3 seen_center;
+ArVec3 seen_anchor;
+ArVec3 seen_wall;
 int seen_polygon;
 float seen_poly_x;
 int seen_anchors;
@@ -497,6 +516,12 @@ void Screen() {
             }
             copy = *frame;
             seen_planes = frame.plane_count;
+            if (frame.plane_count > 1) {
+                ArVec3 o = ArVec3{0.0, 0.0, 0.0};
+                seen_center = ar_mat4_point(frame.planes[0].pose, o);
+                seen_anchor = ar_mat4_point(frame.planes[0].anchor, o);
+                seen_wall = ar_mat4_point(frame.planes[1].anchor, o);
+            }
             seen_polygon = frame.plane_count > 1 ? frame.planes[1].polygon_count : 0;
             seen_poly_x = frame.plane_count > 1 ? frame.planes[1].polygon[2].x : -1.0;
             seen_anchors = frame.anchor_count;
@@ -636,6 +661,8 @@ void hook() {
     check(seen == 1 && acquires == 1 && releases == 1, "a frame reaches the handler and is given back");
     check(copy.image.width == 64 && copy.image.rotation == 90 && copy.image.timestamp_ns == 123456789, "the picture");
     check(copy.tracking == ArTrackingNormal && copy.intrinsics.fx == 50.0 && copy.intrinsics.width == 64, "the camera");
+    check(seen_center.x == 0.0 && seen_anchor.x == -0.5 && seen_anchor.y == seen_center.y, "a plane's anchor");
+    check(seen_wall.x == 0.0 && seen_wall.y == 0.0, "its center where the platform gives none");
     check(seen_planes == 2 && seen_polygon == 3 && seen_poly_x == 12.0, "the planes and their outlines");
     check(seen_anchors == 1 && seen_points == 3 && seen_light, "anchors, points and light");
     check(light.source == ArLightARKit && light.intensity == (float)0.8 && light.raw_intensity == 800.0, "ARKit's lumens over 1000");
@@ -773,6 +800,32 @@ void depth_model() {
     d[6] = 0;
     ar_depth_read(&d[0], &depth);
     check(!depth.estimated, "a sensor's is not");
+    // the picture is 8 x 6 and the depth 4 x 4, first lined up with it, then with its own view
+    ArFrame f;
+    f.intrinsics = ArIntrinsics{8.0, 8.0, 4.0, 3.0, 8, 6};
+    f.depth = depth;
+    ArIntrinsics k = f.depth_intrinsics();
+    check(k.fx == 4.0 && k.cx == 2.0 && k.cy == 2.0 && k.width == 4, "a depth's intrinsics are the picture's scaled to it");
+    *double own = (*double)&d[7];
+    own[0] = 3.0;
+    own[1] = 3.0;
+    own[2] = 2.0;
+    own[3] = 1.5;
+    ar_depth_read(&d[0], &f.depth);
+    k = f.depth_intrinsics();
+    check(k.fx == 3.0 && k.cy == 1.5 && k.height == 4, "or its own");
+    float[2] sure;
+    int w = 0;
+    int h = 0;
+    check(!ar_depth_weights(&sure[0], 2, &w, &h), "no confidence");
+    confidence_kind = 1;
+    check(ar_depth_weights(&sure[0], 2, &w, &h) && w == 2 && h == 1 && sure[0] == 1.0 && sure[1] == 0.5, "ARKit's confidence");
+    confidence_kind = 2;
+    check(ar_depth_weights(&sure[0], 2, &w, &h) && sure[0] == 1.0 && fabsf(sure[1] - 0.2) < 1e-6, "ARCore's");
+    check(!ar_depth_weights(&sure[0], 1, &w, &h) && w == 2, "no room for it says its size");
+    uint8[2] raw;
+    check(!ar_depth_confidence(&raw[0], 2, &w, &h), "ARCore has no three levels");
+    confidence_kind = 0;
 }
 
 // ARCore's cloud anchors and Earth: the flags, a host followed until done, a resolve's anchor,

@@ -5,8 +5,20 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- `ArPlane.anchor`: a pose on the plane that stays with the real surface while its center moves as
+  it grows, for what is placed on it.
+- `ArFrame_depth_intrinsics` and `ArDepth.intrinsics`: ARCore's depth covers the camera's texture,
+  which can show another part of the view than the picture. Depth hits use them.
+- `ar_depth_weights`: how sure the platform is of each depth pixel, on ARCore too.
+
 ### Fixed
 
+- Android: a depth image from more than 0.5 s before the frame, which ARCore repeats after losing
+  tracking, is not given again.
+- Android: depth comes back when ARCore tracks and stops giving it: it is turned off and on again,
+  up to four times. Not yet seen on a device.
 - Android: the face mesh was read from a wrong address on Android 11 and later.
 - Android: the front camera's picture has its own rotation, and `ArCameraImage.front` is set
   (iOS too); `front_camera` changed while a session runs now changes the camera.

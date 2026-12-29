@@ -118,8 +118,8 @@ const int AR_IMAGE_INFO = 24;
 const int AR_CAMERA_INFO = 24;
 
 // A plane: id, alignment, tracking, the center pose's 16 values, extent x and z, subsumed
-// by.
-const int AR_PLANE_INFO = 23;
+// by, classification, whether it has an anchor and the anchor pose's 16 values.
+const int AR_PLANE_INFO = 40;
 
 // An anchor: id, tracking, the pose's 16 values.
 const int AR_ANCHOR_INFO = 18;
@@ -132,8 +132,10 @@ const int AR_LIGHT_INFO = 42;
 // A hit: distance, kind, plane id, the pose's 16 values.
 const int AR_HIT_INFO = 19;
 
-// Depth: width, height, format, row_stride, data pointer, size, estimated.
-const int AR_DEPTH_INFO = 7;
+// Depth: width, height, format, row_stride, data pointer, size, estimated, then its focal
+// lengths and principal point in depth pixels (the bits of four doubles, 0 when it lines up with
+// the picture).
+const int AR_DEPTH_INFO = 11;
 
 // A tracked image: id, target index, tracking, method, the pose's 16 values, extent x and z.
 const int AR_TRACKED_IMAGE_INFO = 22;
@@ -366,6 +368,7 @@ void ar_frame_fill(*ArFrame frame, int flags) {
         List<int> starts;
         defer starts.free();
         for (i in 0..count) {
+            values[23] = 0.0;
             int n = ar_native_plane(i, &values[0], &outline[0], AR_MAX_POLYGON);
             if (n < 0) { continue; }
             if (n > AR_MAX_POLYGON) { n = AR_MAX_POLYGON; }
@@ -378,6 +381,8 @@ void ar_frame_fill(*ArFrame frame, int flags) {
             if (plane.classification < ArPlaneNone || plane.classification > ArPlaneDoor) { plane.classification = ArPlaneNone; }
             if (plane.alignment < ArHorizontalUp || plane.alignment > ArVertical) { plane.alignment = ArHorizontalUp; }
             if (!ar_mat4_finite(plane.pose)) { continue; }
+            plane.anchor = values[23] != 0.0 ? ar_world_pose(&values[24]) : plane.pose;
+            if (!ar_mat4_finite(plane.anchor)) { plane.anchor = plane.pose; }
             plane.polygon_count = n;
             starts.push(_ar_polygon.size);
             for (p in 0..n) { _ar_polygon.push(ArVec2{outline[p * 2], outline[p * 2 + 1]}); }
