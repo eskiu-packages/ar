@@ -174,7 +174,8 @@ normal).
 
 `ar_anchor_add(pose)` adds an anchor anywhere, `ar_anchor_add_hit(&hit)` at a hit (on
 Android an anchor on a plane is attached to it and moves with it), `ar_anchor_remove(id)`
-removes one. Anchors live as long as the session.
+removes one. Anchors live as long as the session. On Android there are at most 64 at once:
+one more gives the id 0.
 
 On Android a hit test runs on the session's current frame, which may be a frame or two newer
 than the one lent; on iOS it runs on the session too. The difference is a few milliseconds of

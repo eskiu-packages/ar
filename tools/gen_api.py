@@ -267,6 +267,12 @@ def parse(path):
             if "{" in one and one.count("{") == one.count("}"):
                 nxt = i + 1
                 text = one.strip()
+            elif kind == "enum" and "{" in one and one.split("{", 1)[1].strip():
+                # members from the first line on
+                text, nxt = one.strip(), i + 1
+                while braces(text) > 0 and nxt < len(lines):
+                    text += "\n    " + strip_trailing_comment(lines[nxt])[0].strip()
+                    nxt += 1
             elif "{" in line or (i + 1 < len(lines) and lines[i + 1].strip().startswith("{")):
                 members, nxt = body_of(lines, i)
                 body = render_body(members)

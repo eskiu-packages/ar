@@ -36,9 +36,8 @@ anywhere on the page starts it.
 ### ArFailure
 
 ```eskiu
-enum ArFailure {
+enum ArFailure { ArFailureNone, ArFailureUnsupported, ArFailureDenied, ArFailureNotInstalled, ArFailureInstallDeclined,
     ArFailureNeedsUpdate, ArFailureSdkNeedsUpdate, ArFailureTransient, ArFailureUnknown }
-}
 ```
 
 Why the last start failed (ar_session_failure): nothing failed, the device has no AR, the
@@ -382,10 +381,9 @@ degrees.
 ### ArSemanticLabel
 
 ```eskiu
-enum ArSemanticLabel {
+enum ArSemanticLabel { ArSemanticUnlabeled, ArSemanticSky, ArSemanticBuilding, ArSemanticTree, ArSemanticRoad,
     ArSemanticSidewalk, ArSemanticTerrain, ArSemanticStructure, ArSemanticObject, ArSemanticVehicle,
     ArSemanticPerson, ArSemanticWater }
-}
 ```
 
 What a pixel shows, in ARCore's scene semantics.

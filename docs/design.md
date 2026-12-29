@@ -48,9 +48,9 @@ same layout as a Camera2 `YUV_420_888` `Image`, which ui-camera 0.2.0 already le
 Eskiu. Its size is chosen by the session's camera config:
 `ArSession_getSupportedCameraConfigsWithFilter` lists, for the back camera, three configs
 whose CPU image is VGA, a middle size (typically 1280x720) and "a large resolution matching
-the GPU texture resolution" (typically 1920x1080). The package picks the largest one that
-fits `ArOptions.image_width` x `image_height` (default 1280x720), so the background is
-sharp enough without copying 1080p every frame.
+the GPU texture resolution" (typically 1920x1080). The package picks the smallest one
+that holds `ArOptions.image_width` x `image_height` (default 1280x720), or the largest, so the
+background is sharp enough without copying 1080p every frame.
 
 The intrinsics of that same image come from `ArCamera_getImageIntrinsics` (focal length,
 principal point, size in pixels), and `ArCamera_getPose` is "the pose of the physical camera
