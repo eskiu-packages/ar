@@ -15,6 +15,7 @@ All notable changes to this package are documented in this file. The format is b
 
 ### Fixed
 
+- iOS: `ar_set_torch(true)` is false on a device without a torch, or too hot to use it.
 - Android: a depth image from more than 0.5 s before the frame, which ARCore repeats after losing
   tracking, is not given again.
 - Android: depth comes back when ARCore tracks and stops giving it: it is turned off and on again,

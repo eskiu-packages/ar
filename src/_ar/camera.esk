@@ -11,8 +11,8 @@ void ar_sensor_read(*double v, *ArFrame frame) {
 }
 
 // Turns the camera's torch on or off, for this session and the ones after it. False where the
-// platform cannot (iOS before 16, an ARCore without a torch mode); a device without a torch
-// stays dark either way.
+// platform cannot (iOS before 16, an ARCore without a torch mode) and on a device without a torch
+// or, on iOS, with one it cannot use now (too hot).
 bool ar_set_torch(bool on) {
     return ar_native_torch(on ? 1 : 0) != 0;
 }

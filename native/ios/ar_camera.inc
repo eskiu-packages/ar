@@ -49,10 +49,14 @@ int ar_native_camera(double *info) {
     return info[0] > 0 || info[1] > 0;
 }
 
-// Turns the torch on or off; 1 when the camera can be configured (iOS 16 and later).
+// Turns the torch on or off; 1 when the camera can be configured (iOS 16 and later) and has a
+// torch that can be used now (a hot phone's cannot).
 int ar_native_torch(int on) {
-    torchOn = on != 0;
+    torchOn = false;
     if (@available(iOS 16.0, *)) {
+        AVCaptureDevice *d = running ? captureDevice() : [ARWorldTrackingConfiguration configurableCaptureDeviceForPrimaryCamera];
+        if (on && (!d.hasTorch || !d.torchAvailable)) return 0;
+        torchOn = on != 0;
         if (running) applyCameraControls();
         return 1;
     }
